@@ -66,7 +66,7 @@
         class="font-mono text-2xl leading-8"
         durationMs={480}
       />
-      {#if rate}
+      {#if rate && rate.rate !== null}
         <span class="text-fg-secondary text-sm whitespace-nowrap tabular-nums">
           {formatRate(rate.rate)}
           <span class="text-fg-muted text-xs">
