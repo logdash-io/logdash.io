@@ -232,7 +232,8 @@ export class WebAnalyticsReadService {
     query: ReadWebAnalyticsQuery,
     retentionDays: number,
   ): Promise<WebAnalyticsOverviewResponse> {
-    const scope = this.scope(clusterId, query, retentionDays);
+    const all = this.scope(clusterId, query, retentionDays);
+    const scope = { ...all, where: `${all.where} AND name = 'pageview'` };
     const [visitors, series] = await Promise.all([
       this.query<{ visitors: string }>(
         `SELECT uniqExact(${VISIT}) AS visitors FROM web_events FINAL WHERE ${scope.where}`,
@@ -248,6 +249,11 @@ export class WebAnalyticsReadService {
       `SELECT cluster_id, uniqExact(${PERSON}) AS online FROM web_events FINAL
       WHERE cluster_id IN {clusterIds:Array(FixedString(24))} AND created_at >= {since:DateTime64(3)} AND app = ''
         AND expires_at > now() AND name != 'pageleave'
+        AND (cluster_id, visitor_id) IN (
+          SELECT cluster_id, visitor_id FROM web_events
+          WHERE cluster_id IN {clusterIds:Array(FixedString(24))} AND name = 'pageview'
+            AND created_at >= subtractDays({since:DateTime64(3)}, 1) AND expires_at > now()
+        )
       GROUP BY cluster_id`,
       {
         clusterIds,

@@ -400,6 +400,9 @@ describe('Web analytics (reads)', () => {
       conversionRate: null,
     });
     expect(data.online).toBe(1);
+    const overview = (await get(setup.cluster.id, setup.token, `/overview?${range}`))
+      .body as WebAnalyticsOverviewResponse;
+    expect(overview.visitors).toBe(6);
     expect(data.breakdowns.goals).toEqual([{ name: 'signup_completed', visitors: 1, count: 1 }]);
     expect(data.breakdowns.entryPages).toEqual([
       { name: '/', visitors: 4, count: 4 },

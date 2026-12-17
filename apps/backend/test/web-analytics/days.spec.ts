@@ -81,6 +81,7 @@ describe('Web analytics (days)', () => {
       appOnly,
       { ...appOnly, id: randomUUID(), created_at: '2026-10-02 11:05:00.000' },
       { ...appOnly, id: randomUUID(), created_at: '2026-10-02 11:59:00.000' },
+      event(base, 'n', '2026-10-02 11:59:00.000', { name: 'grip_day', hostname: 'app.grip' }),
       event(base, 'x', '2026-09-25 10:30:00.000', { referrer: 'news.ycombinator.com' }),
       event(base, 'y', '2026-09-25 13:00:00.000', { referrer: 'news.ycombinator.com' }),
       event(base, 'z', '2026-08-20 08:00:00.000'),
