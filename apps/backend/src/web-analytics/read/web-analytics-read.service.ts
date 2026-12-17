@@ -246,7 +246,7 @@ export class WebAnalyticsReadService {
   public async readOnline(clusterIds: string[]): Promise<Record<string, number>> {
     const rows = await this.query<{ cluster_id: string; online: string }>(
       `SELECT cluster_id, uniqExact(${PERSON}) AS online FROM web_events FINAL
-      WHERE cluster_id IN {clusterIds:Array(FixedString(24))} AND created_at >= {since:DateTime64(3)}
+      WHERE cluster_id IN {clusterIds:Array(FixedString(24))} AND created_at >= {since:DateTime64(3)} AND app = ''
         AND expires_at > now() AND name != 'pageleave'
       GROUP BY cluster_id`,
       {

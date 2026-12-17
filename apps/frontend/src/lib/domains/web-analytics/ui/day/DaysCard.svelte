@@ -110,7 +110,7 @@
         ? 'var(--fg-faint)'
         : 'var(--surface-200-bg)';
     if (day.date === selected) return 'var(--fg-default)';
-    return index === hovered ? 'var(--fg-muted)' : 'var(--fg-disabled)';
+    return index === hovered ? 'var(--fg-muted)' : 'var(--fg-faint)';
   }
 
   function columnAt(event: PointerEvent): number | null {
@@ -292,17 +292,6 @@
                 fill="var(--surface-150-bg)"
               />
             {/if}
-            <path
-              d={barPath(center, y(day.counts.visits), y(0))}
-              fill={fill(day, index)}
-              class="transition-ink duration-150"
-            />
-            {#if spot && spot[index]}
-              <path
-                d={barPath(center, y(spot[index]), y(0))}
-                fill="var(--fg-default)"
-              />
-            {/if}
             {#if typical !== null}
               <line
                 x1={center - band / 2}
@@ -312,6 +301,17 @@
                 stroke={lit ? 'var(--fg-tertiary)' : 'var(--fg-faint)'}
                 stroke-width="1.5"
                 class="transition-ink duration-150"
+              />
+            {/if}
+            <path
+              d={barPath(center, y(day.counts.visits), y(0))}
+              fill={fill(day, index)}
+              class="transition-ink duration-150"
+            />
+            {#if spot && spot[index]}
+              <path
+                d={barPath(center, y(spot[index]), y(0))}
+                fill="var(--fg-default)"
               />
             {/if}
             {#if day.inProgress && day.fullVisits}
@@ -358,7 +358,7 @@
                   x2={center + band / 2}
                   y1={rate(goalVerdict.typical)}
                   y2={rate(goalVerdict.typical)}
-                  stroke={lit ? 'var(--fg-faint)' : 'var(--fg-disabled)'}
+                  stroke={lit ? 'var(--fg-tertiary)' : 'var(--fg-faint)'}
                   stroke-width="1.5"
                   class="transition-ink duration-150"
                 />
@@ -476,7 +476,7 @@
   <div class="text-fg-muted flex flex-wrap gap-x-3.5 gap-y-1 px-3 pb-1 text-xs">
     <span class="flex items-center gap-1.5">
       <svg width="8" height="8" aria-hidden="true">
-        <rect width="8" height="8" rx="2" fill="var(--fg-disabled)" />
+        <rect width="8" height="8" rx="2" fill="var(--fg-faint)" />
       </svg>
       Visits
     </span>
