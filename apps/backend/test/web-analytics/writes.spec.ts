@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { JwtService } from '@nestjs/jwt';
 import { createHash, randomUUID } from 'node:crypto';
 import { advanceBy, advanceTo } from 'jest-date-mock';
 import { createTestApp } from '../utils/bootstrap';
@@ -263,7 +264,11 @@ describe('Web analytics (writes)', () => {
       const read = async (path: string): Promise<unknown> => {
         const response = await request(bootstrap.app.getHttpServer())
           .get(`/clusters/${setup.cluster.id}/web_analytics/${path}`)
-          .set('Authorization', `Bearer ${setup.token}`);
+          // a fresh token, since the setup token expires before the retention ends
+          .set(
+            'Authorization',
+            `Bearer ${bootstrap.app.get(JwtService).sign({ id: setup.user.id })}`,
+          );
         expect(response.status).toBe(200);
         return (response.body as { droppedProperties: unknown }).droppedProperties;
       };
