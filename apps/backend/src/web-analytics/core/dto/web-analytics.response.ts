@@ -221,6 +221,17 @@ export class WebAnalyticsEventPoint {
   people: number;
 }
 
+export class WebAnalyticsDroppedProperty {
+  @ApiProperty()
+  event: string;
+
+  @ApiProperty()
+  property: string;
+
+  @ApiProperty()
+  lastDroppedAt: string;
+}
+
 export class WebAnalyticsEventResponse {
   @ApiProperty()
   from: string;
@@ -249,6 +260,14 @@ export class WebAnalyticsEventResponse {
     description: 'Property keys sent with the event, most used first',
   })
   properties: WebAnalyticsBreakdownRow[];
+
+  @ApiProperty({
+    type: WebAnalyticsDroppedProperty,
+    isArray: true,
+    description:
+      'Property keys sent with the event but not stored, because the site already holds 500 keys',
+  })
+  droppedProperties: WebAnalyticsDroppedProperty[];
 }
 
 export class WebAnalyticsVisitor {

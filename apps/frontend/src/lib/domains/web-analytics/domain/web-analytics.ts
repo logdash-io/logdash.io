@@ -124,6 +124,13 @@ export interface WebAnalyticsEvent {
   series: WebAnalyticsEventPoint[];
   previousSeries?: WebAnalyticsEventPoint[];
   properties: WebAnalyticsBreakdownRow[];
+  droppedProperties: WebAnalyticsDroppedProperty[];
+}
+
+export interface WebAnalyticsDroppedProperty {
+  event: string;
+  property: string;
+  lastDroppedAt: string;
 }
 
 export interface WebAnalyticsOverview {

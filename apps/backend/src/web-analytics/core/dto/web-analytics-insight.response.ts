@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { WebAnalyticsDroppedProperty } from './web-analytics.response';
 import {
   WEB_ANALYTICS_INSIGHT_BUCKETS,
   WebAnalyticsFunnelLayout,
@@ -270,4 +271,12 @@ export class WebAnalyticsSchemaResponse {
 
   @ApiProperty({ type: WebAnalyticsSchemaEvent, isArray: true })
   events: WebAnalyticsSchemaEvent[];
+
+  @ApiProperty({
+    type: WebAnalyticsDroppedProperty,
+    isArray: true,
+    description:
+      'Property keys sent in the range but not stored, because the site already holds 500 keys, last dropped first',
+  })
+  droppedProperties: WebAnalyticsDroppedProperty[];
 }
