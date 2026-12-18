@@ -30,6 +30,7 @@ import { WEB_ANALYTICS_LOGGER } from '../../shared/logdash/logdash-tokens';
 import { LogdashLogger } from '../../shared/logdash/aggregate-logger';
 import { errorMessage } from '../../shared/utils/error-message';
 import { ClickhouseUtils } from '../../clickhouse/clickhouse.utils';
+import { droppedPropsKey } from '../read/web-analytics-read.service';
 
 const QUEUE_KEY = 'web-analytics:queue';
 // ponytail: One flush lock processes up to 1,000 events per second; shard queues by domain above that rate.
@@ -40,8 +41,8 @@ const SESSION_IDLE_SECONDS = 1800;
 const PROP_OTHER = '(other)';
 
 const LIMIT_PROPS = `
-local now, ttl = tonumber(ARGV[1]), tonumber(ARGV[2])
-local function admit(key, member, limit)
+local now, ttl, limit = tonumber(ARGV[1]), tonumber(ARGV[2]), 500
+local function admit(key, member)
   redis.call('ZREMRANGEBYSCORE', key, '-inf', now - ttl)
   if not redis.call('ZSCORE', key, member) and redis.call('ZCARD', key) >= limit then return false end
   redis.call('ZADD', key, now, member)
@@ -49,8 +50,16 @@ local function admit(key, member, limit)
   return true
 end
 local kept = {}
-for i = 2, #KEYS do
-  kept[i - 1] = admit(KEYS[1], ARGV[2 * i - 1], 50) and (admit(KEYS[i], ARGV[2 * i], 500) and 2 or 1) or 0
+for i = 1, #KEYS - 2 do
+  local event, key, value = ARGV[3 * i], ARGV[3 * i + 1], ARGV[3 * i + 2]
+  if admit(KEYS[1], key) then
+    kept[i] = admit(KEYS[i + 2], value) and 2 or 1
+  else
+    kept[i] = 0
+    redis.call('ZADD', KEYS[2], now, event .. ':' .. key)
+    redis.call('ZREMRANGEBYRANK', KEYS[2], 0, -limit - 1)
+    redis.call('EXPIRE', KEYS[2], ttl)
+  end
 end
 return kept`;
 
@@ -161,7 +170,7 @@ export class WebAnalyticsIngestionService implements OnApplicationBootstrap, OnA
         'Web analytics event limit reached for this hour',
         HttpStatus.TOO_MANY_REQUESTS,
       );
-    await this.limitProps(site.id, rows, config.retentionDays, now);
+    await this.limitProps(site, rows, config.retentionDays, now);
     const accepted = await this.redis
       .getClient()
       .eval(
@@ -174,7 +183,7 @@ export class WebAnalyticsIngestionService implements OnApplicationBootstrap, OnA
   }
 
   private async limitProps(
-    siteId: string,
+    site: WebAnalyticsSiteNormalized,
     rows: WebEventClickhouseEntity[],
     retentionDays: number,
     now: Date,
@@ -183,13 +192,14 @@ export class WebAnalyticsIngestionService implements OnApplicationBootstrap, OnA
     if (!entries.length) return;
     const kept = (await this.redis.getClient().eval(LIMIT_PROPS, {
       keys: [
-        `web-analytics:prop-keys:${siteId}`,
-        ...entries.map(({ key }) => `web-analytics:prop-values:${siteId}:${key}`),
+        `web-analytics:prop-keys:${site.id}`,
+        droppedPropsKey(site.clusterId),
+        ...entries.map(({ key }) => `web-analytics:prop-values:${site.id}:${key}`),
       ],
       arguments: [
         String(Math.floor(now.getTime() / 1000)),
         String(retentionDays * 86_400),
-        ...entries.flatMap(({ row, key }) => [key, row.props[key]]),
+        ...entries.flatMap(({ row, key }) => [row.name, key, row.props[key]]),
       ],
     })) as number[];
     entries.forEach(({ row, key }, index) => {

@@ -552,6 +552,7 @@ describe('MCP server', () => {
             { name: 'malini_desktop_month', count: 4, properties: ['active_days', 'month'] },
             { name: 'malini_desktop_first_open', count: 3, properties: ['cohort', 'days'] },
           ]) as unknown[],
+          droppedProperties: [],
         },
       ],
     });

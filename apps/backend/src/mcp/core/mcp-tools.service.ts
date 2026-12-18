@@ -347,7 +347,7 @@ export class McpToolsService {
       name: 'describe',
       title: 'Describe domains and projects',
       description:
-        'Start here. With the webAnalytics:read scope, lists the domains this key reaches with their site origins, goals, saved insight count and plan retention, and for each site the custom event names with counts and property keys in the range. With the logs:read scope, lists the projects whose logs this key reaches with their ids, domains and log retention.',
+        'Start here. With the webAnalytics:read scope, lists the domains this key reaches with their site origins, goals, saved insight count and plan retention, and for each site the custom event names with counts and property keys in the range, plus droppedProperties: keys sent in the range but not stored because the site already holds 500 property keys. With the logs:read scope, lists the projects whose logs this key reaches with their ids, domains and log retention.',
       resources: [Resource.WebAnalytics, Resource.Logs],
       action: Action.Read,
       args: McpDescribeArgs,
@@ -893,6 +893,7 @@ export class McpToolsService {
                   views: layout.views.length,
                 },
                 events: schema.events.slice(0, 50),
+                droppedProperties: schema.droppedProperties,
               };
             }),
           ),

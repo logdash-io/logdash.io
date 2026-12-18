@@ -10,6 +10,7 @@ import {
   WebAnalyticsBreakdownRow,
   WebAnalyticsBreakdowns,
   WebAnalyticsCohort,
+  WebAnalyticsDroppedProperty,
   WebAnalyticsEventPoint,
   WebAnalyticsEventResponse,
   WebAnalyticsEventSummary,
@@ -39,6 +40,9 @@ import { LogReadService } from '../../log/read/log-read.service';
 import { ProjectReadService } from '../../project/read/project-read.service';
 import { BUILT_IN_EVENTS } from '../core/dto/collect-web-events.body';
 import { WEB_ANALYTICS_CHANNEL as CHANNEL } from './web-analytics-channel';
+
+export const droppedPropsKey = (clusterId: string): string =>
+  `web-analytics:dropped-props:${clusterId}`;
 
 const REFERRER = `if(referrer != '', referrer, 'Direct')`;
 
@@ -448,7 +452,7 @@ export class WebAnalyticsReadService {
     retentionDays: number,
   ): Promise<WebAnalyticsEventResponse> {
     const scope = this.scope(clusterId, query, retentionDays);
-    const [summary, previous, series, previousSeries, properties] = await Promise.all([
+    const [summary, previous, series, previousSeries, properties, dropped] = await Promise.all([
       this.readEventSummary(scope, scope.params, name),
       this.readEventSummary(scope, scope.previousParams, name),
       this.readEventSeries(scope, scope.params, name),
@@ -460,6 +464,7 @@ export class WebAnalyticsReadService {
         GROUP BY label ORDER BY count DESC, label ASC LIMIT 50`,
         { ...scope.params, event: name },
       ),
+      this.readDroppedProperties(clusterId, scope),
     ]);
     return {
       from: scope.from.toISOString(),
@@ -474,7 +479,26 @@ export class WebAnalyticsReadService {
         visitors: Number(row.visitors),
         count: Number(row.count),
       })),
+      droppedProperties: dropped.filter((entry) => entry.event === name),
     };
+  }
+
+  public async readDroppedProperties(
+    clusterId: string,
+    scope: Pick<Scope, 'from' | 'to'>,
+  ): Promise<WebAnalyticsDroppedProperty[]> {
+    const entries = await this.redis
+      .getClient()
+      .zRangeWithScores(
+        droppedPropsKey(clusterId),
+        Math.floor(scope.to.getTime() / 1000),
+        Math.floor(scope.from.getTime() / 1000),
+        { BY: 'SCORE', REV: true },
+      );
+    return entries.map(({ value, score }) => {
+      const [event, property] = value.split(':');
+      return { event, property, lastDroppedAt: new Date(score * 1000).toISOString() };
+    });
   }
 
   public async readEventProperty(

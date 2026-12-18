@@ -255,11 +255,18 @@ describe('Web analytics (writes)', () => {
         expect(props.get(plain.id)).toEqual({});
     });
 
-    it('counts property values past 500 per key as (other) and drops keys past 50 per site, within the retention', async () => {
+    it('counts property values past 500 per key as (other), drops keys past 500 per site and reports each dropped key, within the retention', async () => {
       const setup = await bootstrap.utils.generalUtils.setupAnonymous();
       const site = await configure(setup.cluster.id, setup.token);
       const start = (props: Record<string, string>): WebEventBody =>
         event({ name: 'start', props });
+      const read = async (path: string): Promise<unknown> => {
+        const response = await request(bootstrap.app.getHttpServer())
+          .get(`/clusters/${setup.cluster.id}/web_analytics/${path}`)
+          .set('Authorization', `Bearer ${setup.token}`);
+        expect(response.status).toBe(200);
+        return (response.body as { droppedProperties: unknown }).droppedProperties;
+      };
       for (let page = 0; page < 25; page++)
         expect(
           (
@@ -271,24 +278,38 @@ describe('Web analytics (writes)', () => {
             )
           ).status,
         ).toBe(202);
-      const keys = Array.from({ length: 49 }, (_, index) => `k${index}`);
-      for (let index = 0; index < keys.length; index += 10)
-        await collect(
-          batch(site.id, [
-            start(Object.fromEntries(keys.slice(index, index + 10).map((key) => [key, 'v']))),
-          ]),
-        );
-      await collect(
-        batch(site.id, [start({ mode: 'm500', k0: 'v', extra: 'v' }), start({ mode: 'm0' })]),
+      const keys = Array.from({ length: 499 }, (_, index) => `k${index}`);
+      const keyed = Array.from({ length: 50 }, (_, index) =>
+        start(Object.fromEntries(keys.slice(index * 10, index * 10 + 10).map((key) => [key, 'v']))),
       );
+      for (let index = 0; index < keyed.length; index += 20)
+        expect((await collect(batch(site.id, keyed.slice(index, index + 20)))).status).toBe(202);
+      expect(await read('schema?days=7')).toEqual([]);
+      await collect(
+        batch(site.id, [
+          start({ mode: 'm500', k498: 'v', extra: 'v' }),
+          start({ mode: 'm0' }),
+          event({ name: 'signup', props: { extra: 'v', k0: 'v' } }),
+        ]),
+      );
+      const dropped = { property: 'extra', lastDroppedAt: '2026-10-02T12:00:00.000Z' };
+      expect(await read('schema?days=7')).toEqual([
+        { event: 'start', ...dropped },
+        { event: 'signup', ...dropped },
+      ]);
+      expect(
+        await read('events/start?from=2026-09-26T00:00:00.000Z&to=2026-10-03T00:00:00.000Z'),
+      ).toEqual([{ event: 'start', ...dropped }]);
       advanceBy(91 * 86_400_000);
       await collect(batch(site.id, [start({ mode: 'm501', extra: 'v' })]));
-      const rows = (await queued()).slice(-3);
+      const rows = (await queued()).slice(-4);
       expect(rows.map((row) => row.props)).toEqual([
-        { mode: '(other)', k0: 'v' },
+        { mode: '(other)', k498: 'v' },
         { mode: 'm0' },
+        { k0: 'v' },
         { mode: 'm501', extra: 'v' },
       ]);
+      expect(await read('schema?days=7')).toEqual([]);
     });
 
     it('accepts 20 events with full props, rejects bigger batches and plain-text bodies over 32 KB', async () => {

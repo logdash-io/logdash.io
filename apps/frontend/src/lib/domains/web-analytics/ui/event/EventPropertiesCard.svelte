@@ -1,5 +1,6 @@
 <script lang="ts">
   import SegmentedControl from '$lib/domains/shared/ui/components/SegmentedControl.svelte';
+  import { DangerIcon } from '@logdash/hyper-ui/icons';
   import { Spinner } from '@logdash/hyper-ui/presentational';
   import { untrack } from 'svelte';
   import { WebAnalyticsInsightState } from '../../application/web-analytics-dashboard.state.svelte';
@@ -30,6 +31,9 @@
   let selected = $state<string | null>(null);
 
   const keys = $derived(event?.properties ?? []);
+  const dropped = $derived(
+    event?.droppedProperties.map((entry) => entry.property) ?? [],
+  );
   const key = $derived(
     keys.find((entry) => entry.name === selected)?.name ??
       keys[0]?.name ??
@@ -97,14 +101,16 @@
       class="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-12 text-center"
     >
       <p class="font-medium">No properties in this period</p>
-      <p class="text-fg-tertiary text-sm">
-        Send properties with the event to break it down by their values:
-      </p>
-      <code
-        class="bg-surface-150-bg max-w-full truncate rounded-md px-2 py-1 font-mono text-xs"
-      >
-        {`window.logdash?.track('${name}', { variant: 'b' })`}
-      </code>
+      {#if !dropped.length}
+        <p class="text-fg-tertiary text-sm">
+          Send properties with the event to break it down by their values:
+        </p>
+        <code
+          class="bg-surface-150-bg max-w-full truncate rounded-md px-2 py-1 font-mono text-xs"
+        >
+          {`window.logdash?.track('${name}', { variant: 'b' })`}
+        </code>
+      {/if}
     </div>
   {:else if values.error}
     <p class="text-error py-10 text-center text-sm" role="alert">
@@ -152,5 +158,18 @@
         </li>
       {/each}
     </ul>
+  {/if}
+
+  {#if dropped.length}
+    <div
+      class="text-warning mt-auto flex gap-2 px-3 py-1 text-xs"
+      role="status"
+    >
+      <DangerIcon class="mt-px size-3.5 shrink-0" />
+      <p class="text-pretty">
+        Not stored: <span class="font-mono">{dropped.join(', ')}</span>
+        . This site already has 500 property keys, so it drops new keys.
+      </p>
+    </div>
   {/if}
 </section>

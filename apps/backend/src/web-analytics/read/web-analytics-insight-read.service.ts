@@ -113,12 +113,15 @@ export class WebAnalyticsInsightReadService {
     retentionDays: number,
   ): Promise<WebAnalyticsSchemaResponse> {
     const scope = this.read.scope(clusterId, this.window(days, 'UTC'), retentionDays);
-    const rows = await this.query<{ name: string; count: string; properties: string[] }>(
-      `SELECT name, count() AS count, arraySort(groupUniqArrayArray(mapKeys(props))) AS properties
-      FROM web_events FINAL WHERE ${scope.where}
-      GROUP BY name ORDER BY count DESC, name ASC LIMIT 300`,
-      scope.params,
-    );
+    const [rows, droppedProperties] = await Promise.all([
+      this.query<{ name: string; count: string; properties: string[] }>(
+        `SELECT name, count() AS count, arraySort(groupUniqArrayArray(mapKeys(props))) AS properties
+        FROM web_events FINAL WHERE ${scope.where}
+        GROUP BY name ORDER BY count DESC, name ASC LIMIT 300`,
+        scope.params,
+      ),
+      this.read.readDroppedProperties(clusterId, scope),
+    ]);
     return {
       from: scope.from.toISOString(),
       to: scope.to.toISOString(),
@@ -127,6 +130,7 @@ export class WebAnalyticsInsightReadService {
         count: Number(row.count),
         properties: row.properties,
       })),
+      droppedProperties,
     };
   }
 
