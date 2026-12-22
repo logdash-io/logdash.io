@@ -113,4 +113,42 @@ ${codeBlock}`;
     // then
     expect(telegramPostedDtos.map((dto) => dto.text)).toEqual([upMessage, downMessage]);
   });
+
+  it.each([
+    {
+      page: 'its title',
+      body: '<!doctype html><html><head><meta charset="utf-8" /><title>\n  404: Page Not Found\n</title></head><body><div>Lost</div></body></html>',
+      error: '404: Page Not Found',
+    },
+    {
+      page: 'the status text when it has no title',
+      body: '<html><body><h1>Oops</h1></body></html>',
+      error: 'Not Found',
+    },
+  ])('describes an html error page by $page', async ({ body, error }) => {
+    // given
+    const { service, telegramPostedDtos } = await setupMonitorWithTelegram();
+    nock('https://chess.com')
+      .get('/')
+      .times(2)
+      .reply(404, body, { 'content-type': 'text/html; charset=utf-8' });
+
+    // when
+    await service.tryPingMonitors([ClusterTier.Free]);
+    await service.tryPingMonitors([ClusterTier.Free]);
+
+    await waitFor(
+      () => Promise.resolve(telegramPostedDtos.length),
+      (count) => count >= 1,
+    );
+
+    // then
+    expect(telegramPostedDtos.map((dto) => dto.text)).toEqual([
+      `🔴  *some name* is down
+${codeBlock}
+Status code: 404
+Error: ${error}
+${codeBlock}`,
+    ]);
+  });
 });
