@@ -30,6 +30,7 @@ interface QueueItem {
 export const MAX_CONCURRENT_REQUESTS_TOKEN = 'MAX_CONCURRENT_REQUESTS_TOKEN';
 
 const PING_TIMEOUT_MS = 10_000;
+const HTML_TITLE_SEARCH_LENGTH = 10_000;
 
 const PROBE_OUTAGE_MIN_UNANSWERED = 5;
 const PROBE_OUTAGE_UNANSWERED_SHARE = 0.5;
@@ -263,18 +264,34 @@ export class HttpPingPingerService {
   }
 
   private describeResponse(response: AxiosResponse<unknown>): string {
-    let jsonStringified: string | null;
-    try {
-      jsonStringified = JSON.stringify(response.data);
-    } catch {
-      jsonStringified = null;
+    const contentType = response.headers['content-type'] as string | undefined;
+    const body = contentType?.includes('html')
+      ? this.readHtmlTitle(response.data)
+      : this.stringifyBody(response.data);
+
+    return body || response.statusText || 'Unknown error';
+  }
+
+  private readHtmlTitle(html: unknown): string | undefined {
+    if (typeof html !== 'string') {
+      return undefined;
     }
 
-    return (
-      (typeof response.data === 'string' ? response.data.substring(0, 1000) : jsonStringified) ||
-      response.statusText ||
-      'Unknown error'
-    );
+    const title = /<title[^>]*>([^<]*)</i.exec(html.substring(0, HTML_TITLE_SEARCH_LENGTH))?.[1];
+
+    return title?.replace(/\s+/g, ' ').trim();
+  }
+
+  private stringifyBody(body: unknown): string | undefined {
+    if (typeof body === 'string') {
+      return body.substring(0, 1000);
+    }
+
+    try {
+      return JSON.stringify(body);
+    } catch {
+      return undefined;
+    }
   }
 
   private describeFailure(error: unknown): string {

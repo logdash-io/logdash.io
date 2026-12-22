@@ -1,4 +1,5 @@
 import { expect } from '@jest/globals';
+import { Resolver } from 'node:dns/promises';
 import nock from 'nock';
 import { createTestApp } from '../utils/bootstrap';
 import { URL_STUB } from '../utils/http-monitor-utils';
@@ -385,9 +386,18 @@ describe('Http Ping (writes)', () => {
     }
 
     it('describes blocked and unresolvable hosts the same way, without the address', async () => {
+      // given
+      const notFound = Object.assign(new Error('queryA ENOTFOUND missing.invalid'), {
+        code: 'ENOTFOUND',
+      });
+      const resolve4 = jest.spyOn(Resolver.prototype, 'resolve4').mockRejectedValue(notFound);
+      const resolve6 = jest.spyOn(Resolver.prototype, 'resolve6').mockRejectedValue(notFound);
+
       // when
       const blockedPing = await pingOnce('http://10.1.2.3/');
       const missingPing = await pingOnce('https://missing.invalid/');
+      resolve4.mockRestore();
+      resolve6.mockRestore();
 
       // then
       expect(blockedPing).toMatchObject({
