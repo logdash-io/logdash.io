@@ -17,6 +17,8 @@ runs:
   steps:
     - name: Find and batch test files
       id: create-batches
+      env:
+        BATCH_SIZE: ${{ inputs.batch-size }}
       run: |
         cd apps/backend
 
@@ -24,7 +26,6 @@ runs:
         TEST_FILES=($(find test src -name "*.spec.ts" -type f | sort))
 
         # Group into batches
-        BATCH_SIZE=${{ inputs.batch-size }}
         BATCHES=()
         CURRENT_BATCH=()
 

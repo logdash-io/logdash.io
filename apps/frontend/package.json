@@ -55,7 +55,6 @@
     "@logdash/status": "workspace:*",
     "axios": "catalog:",
     "d3": "^7.9.0",
-    "eventsource": "^4.0.0",
     "fast-deep-equal": "^3.1.3",
     "highlight.js": "11.11.1",
     "lucide-svelte": "catalog:",

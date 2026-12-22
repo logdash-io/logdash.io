@@ -27,6 +27,7 @@
     type Resource,
     type ScopeEntry,
   } from '../domain/personal-api-key.js';
+  import ClusterPicker from './ClusterPicker.svelte';
 
   type Props = {
     isOpen: boolean;
@@ -77,6 +78,7 @@
       (accessKind === 'projects' && selectedProjectIds.length > 0),
   );
   const canDeleteMonitors = $derived(scopeAction('monitors') === 'delete');
+  const canReadIngestKeys = $derived(scopeAction('clusters') === 'write');
   const clustersWithProjects = $derived(
     clustersState.clusters.filter(
       (cluster) => (cluster.projects ?? []).length > 0,
@@ -114,12 +116,6 @@
     return (
       scopes.find((entry) => entry.resource === resource)?.action ?? 'none'
     );
-  }
-
-  function toggleCluster(id: string): void {
-    selectedClusterIds = selectedClusterIds.includes(id)
-      ? selectedClusterIds.filter((value) => value !== id)
-      : [...selectedClusterIds, id];
   }
 
   function toggleProject(id: string): void {
@@ -389,6 +385,11 @@
               Can permanently delete monitors and their history.
             </p>
           {/if}
+          {#if canReadIngestKeys}
+            <p class="text-warning text-xs">
+              Can read the ingest key of each domain it reaches.
+            </p>
+          {/if}
         </div>
 
         <div class="flex flex-col gap-2">
@@ -404,22 +405,7 @@
           />
 
           {#if accessKind === 'clusters'}
-            <div
-              class="bg-surface-50-bg edge mt-1 flex max-h-40 flex-col gap-1 overflow-y-auto rounded-lg p-2"
-            >
-              {#if clusters.length === 0}
-                <p class="text-fg-tertiary p-1 text-sm">No domains yet.</p>
-              {/if}
-              {#each clusters as cluster (cluster.id)}
-                <label class="flex items-center gap-2 p-1 text-sm">
-                  <Checkbox
-                    checked={selectedClusterIds.includes(cluster.id)}
-                    onchange={() => toggleCluster(cluster.id)}
-                  />
-                  {cluster.name}
-                </label>
-              {/each}
-            </div>
+            <ClusterPicker {clusters} bind:selectedIds={selectedClusterIds} />
           {:else if accessKind === 'projects'}
             <div
               class="bg-surface-50-bg edge mt-1 flex max-h-40 flex-col gap-1 overflow-y-auto rounded-lg p-2"

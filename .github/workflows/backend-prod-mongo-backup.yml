@@ -1,18 +1,13 @@
-# This repository is PUBLIC, so GitHub Actions artifacts here are downloadable by any
-# GitHub user. The encrypted mongodump below is therefore only as private as
-# BACKEND_BACKUP_ARTIFACT_KEY: keep it a high-entropy random value, never a passphrase,
-# and rotate it if it is ever suspected of leaking.
+# This repository is PUBLIC, and so are the log and the artifacts of this workflow. Print no
+# table details or row counts, and keep the dump in the private R2 bucket.
 #
-# encrypt-backup.sh derives keys with PBKDF2-HMAC-SHA256 at 600k iterations. Artifacts
-# created before that change used a single SHA-256 pass and are much cheaper to attack.
-#
-# TODO(security): move the sink to a private S3/R2 bucket with SSE-KMS, authenticating
-# via OIDC role assumption, so the dumps are not public at all.
+# BACKEND_BACKUP_ARTIFACT_KEY encrypts the dump before the upload: keep it a high-entropy
+# random value, never a passphrase, and rotate it if it is ever suspected of leaking.
 name: Mongo backup (prod)
 
 on:
   schedule:
-    - cron: '*/15 * * * *' # Every 15 minutes
+    - cron: '41 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -20,36 +15,59 @@ permissions:
 
 jobs:
   backup:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Check Backup Storage Settings
+        env:
+          BACKEND_BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.BACKEND_BACKUP_R2_ACCESS_KEY_ID }}
+          BACKEND_BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.BACKEND_BACKUP_R2_SECRET_ACCESS_KEY }}
+          BACKEND_BACKUP_R2_ENDPOINT: ${{ vars.BACKEND_BACKUP_R2_ENDPOINT }}
+          BACKEND_BACKUP_R2_BUCKET: ${{ vars.BACKEND_BACKUP_R2_BUCKET }}
+        run: ./.github/scripts/backup-storage.sh check
+        shell: bash
 
       - name: Install MongoDB Tools
+        env:
+          # The archive is built for the Ubuntu version in runs-on, change both together.
+          # MongoDB publishes the checksums in https://downloads.mongodb.org/tools/db/release.json
+          ARCHIVE: mongodb-database-tools-ubuntu2404-x86_64-100.20.1
+          SHA256: 20f43dcaa37f5a4841ac5a91da685a488a5ebbd81113c018e25a6b544cc350ea
         run: |
-          # Install MongoDB tools for mongodump
-          wget -qO - https://www.mongodb.org/static/pgp/server-7.0.asc | sudo apt-key add -
-          echo "deb [ arch=amd64,arm64 ] https://repo.mongodb.org/apt/ubuntu jammy/mongodb-org/7.0 multiverse" | sudo tee /etc/apt/sources.list.d/mongodb-org-7.0.list
-          sudo apt-get update
-          sudo apt-get install -y mongodb-database-tools
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --retry 3 "https://fastdl.mongodb.org/tools/db/${ARCHIVE}.tgz"
+          echo "${SHA256}  ${ARCHIVE}.tgz" | sha256sum -c -
+          sudo tar -xzf "${ARCHIVE}.tgz" -C /usr/local/bin --no-same-owner --strip-components=2 \
+            "${ARCHIVE}/bin/mongodump"
+          rm "${ARCHIVE}.tgz"
+          mongodump --version
         shell: bash
 
       - name: Create MongoDB Backup
+        env:
+          MONGO_URL: ${{ secrets.BACKEND_PROD_MONGO_URL }}
         run: |
           # Create backup directory
           mkdir -p backup
 
-          # Get current timestamp for backup name
-          TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
-          BACKUP_NAME="mongo_backup_prod_${TIMESTAMP}"
+          TIMESTAMP=$(date -u +"%Y%m%dT%H%M%SZ")
 
           echo "🔧 Starting MongoDB backup..."
           echo "📅 Backup timestamp: $TIMESTAMP"
 
           # Create MongoDB dump
           echo "🗄️ Creating MongoDB dump..."
-          mongodump --uri="${{ secrets.BACKEND_PROD_MONGO_URL }}" --out=backup/mongodb_dump
+          # The config file keeps the connection string off the command line. JSON is valid YAML.
+          CONFIG="$RUNNER_TEMP/mongodump.yml"
+          trap 'rm -f "$CONFIG"' EXIT
+          (umask 077 && jq -n '{uri: env.MONGO_URL}' > "$CONFIG")
+          # The normal output names every collection with its document count, so only errors go to the log.
+          mongodump --config="$CONFIG" --out=backup/mongodb_dump 2>&1 | sed -n '/Failed:\|error parsing/p'
 
           echo "✅ MongoDB dump completed"
 
@@ -63,37 +81,39 @@ jobs:
 
           # Compress backup
           echo "🗜️ Compressing backup..."
-          tar -czf "${BACKUP_NAME}.tar.gz" backup/
+          tar -czf backup.tar.gz backup/
 
-          # Set output for artifact name
-          echo "BACKUP_NAME=${BACKUP_NAME}" >> "$GITHUB_ENV"
+          echo "OBJECT_KEY=mongo/${TIMESTAMP}-${GITHUB_RUN_ID}.tar.gz.enc" >> "$GITHUB_ENV"
 
           echo "✅ Backup compressed and ready for encryption"
         shell: bash
 
       - name: Encrypt Backup
+        env:
+          ENCRYPTION_KEY: ${{ secrets.BACKEND_BACKUP_ARTIFACT_KEY }}
         run: |
-          echo "🔐 Encrypting backup artifact..."
+          echo "🔐 Encrypting backup..."
 
           # Make script executable
           chmod +x .github/scripts/encrypt-backup.sh
 
           # Encrypt the backup
           ./.github/scripts/encrypt-backup.sh \
-            "${BACKUP_NAME}.tar.gz" \
-            "${BACKUP_NAME}.tar.gz.enc" \
-            "${{ secrets.BACKEND_BACKUP_ARTIFACT_KEY }}"
+            backup.tar.gz \
+            backup.tar.gz.enc
 
           # Remove unencrypted file for security
-          rm -f "${BACKUP_NAME}.tar.gz"
+          rm -f backup.tar.gz
 
           echo "✅ Backup encrypted and ready for upload"
         shell: bash
 
-      - name: Upload Backup Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.BACKUP_NAME }}
-          path: ${{ env.BACKUP_NAME }}.tar.gz.enc
-          retention-days: 14
+      - name: Upload Backup
+        env:
+          BACKEND_BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.BACKEND_BACKUP_R2_ACCESS_KEY_ID }}
+          BACKEND_BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.BACKEND_BACKUP_R2_SECRET_ACCESS_KEY }}
+          BACKEND_BACKUP_R2_ENDPOINT: ${{ vars.BACKEND_BACKUP_R2_ENDPOINT }}
+          BACKEND_BACKUP_R2_BUCKET: ${{ vars.BACKEND_BACKUP_R2_BUCKET }}
+        run: ./.github/scripts/backup-storage.sh upload backup.tar.gz.enc "$OBJECT_KEY"
+        shell: bash
 

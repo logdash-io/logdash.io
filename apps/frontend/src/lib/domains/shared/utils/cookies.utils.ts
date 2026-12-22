@@ -35,10 +35,8 @@ export const save_access_token = (
   cookies.set(ACCESS_TOKEN_COOKIE_NAME, access_token, {
     path: ACCESS_TOKEN_COOKIE_PATH,
     maxAge: 60 * 60 * 24 * 7,
-    // TODO: the browser data layer (http-client + the SSE streams) still calls
-    // the api directly with this token, so it cannot be httpOnly until those
-    // calls are proxied through the /app/api bff.
-    httpOnly: false,
+    httpOnly: true,
+    sameSite: 'lax',
     ...options,
   });
 };

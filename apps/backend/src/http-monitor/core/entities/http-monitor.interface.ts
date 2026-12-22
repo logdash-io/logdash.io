@@ -11,6 +11,7 @@ export class HttpMonitorNormalized {
   notificationChannelsIds: string[];
   mode: HttpMonitorMode;
   badgeKey: string;
+  pushKey?: string;
   claimed: boolean;
   createdAt: Date;
 }
@@ -39,6 +40,12 @@ export class HttpMonitorSerialized {
 
   @ApiProperty()
   badgeKey: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Secret for POST /ping/:pushKey. Absent for a personal API key below monitors:write. For other callers, a push monitor without it is older and pings with its id.',
+  })
+  pushKey?: string;
 
   @ApiProperty({ enum: HttpMonitorStatus })
   lastStatus: HttpMonitorStatus;

@@ -9,9 +9,6 @@
   import GitHubIcon from '$lib/domains/shared/icons/GitHubIcon.svelte';
   import GoogleIcon from '$lib/domains/shared/icons/GoogleIcon.svelte';
   import Modal from '$lib/domains/shared/ui/Modal.svelte';
-  import { getCookieValue } from '$lib/domains/shared/utils/client-cookies.utils';
-  import { ACCESS_TOKEN_COOKIE_NAME } from '$lib/domains/shared/utils/cookies.utils';
-  import { decodeJwtPayload } from '$lib/domains/shared/utils/jwt.utils';
   import { Button, Spinner, StatusDot } from '@logdash/hyper-ui/presentational';
   import { onMount } from 'svelte';
 
@@ -53,14 +50,9 @@
   }
 
   function readRemainingMs(): number | null {
-    const token = getCookieValue(ACCESS_TOKEN_COOKIE_NAME, document.cookie);
-    const exp = token ? decodeJwtPayload(token)?.exp : undefined;
+    const expiresAt = page.data.sessionExpiresAt as number | null;
 
-    if (!exp) {
-      return null;
-    }
-
-    return Math.max(exp * 1000 - Date.now(), 0);
+    return expiresAt ? Math.max(expiresAt - Date.now(), 0) : null;
   }
 
   function formatTimeLeft(ms: number): string {

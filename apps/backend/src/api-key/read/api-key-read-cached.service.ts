@@ -1,10 +1,10 @@
-import * as crypto from 'crypto';
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { LogdashLogger } from '../../shared/logdash/aggregate-logger';
 import { API_KEYS_LOGGER } from '../../shared/logdash/logdash-tokens';
 import { RedisService } from '../../shared/redis/redis.service';
 import { ApiKeyReadService } from './api-key-read.service';
 import { ApiKeyNormalized, IngestKeyTarget } from '../core/entities/api-key.interface';
+import { hashIngestKeyValue } from '../core/ingest-key.encryption';
 
 const NON_EXISTENT = 'non-existent';
 
@@ -21,7 +21,7 @@ export class ApiKeyReadCachedService {
       return null;
     }
 
-    const cacheKey = `api-key:${this.hashApiKeyValue(apiKeyValue)}:target`;
+    const cacheKey = `api-key:${hashIngestKeyValue(apiKeyValue)}:target`;
     const cacheTtlSeconds = 60;
 
     const cached = await this.redisService.get(cacheKey);
@@ -59,9 +59,5 @@ export class ApiKeyReadCachedService {
     }
 
     return null;
-  }
-
-  private hashApiKeyValue(apiKeyValue: string): string {
-    return crypto.createHash('sha256').update(apiKeyValue).digest('hex');
   }
 }

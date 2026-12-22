@@ -1,0 +1,20 @@
+name: 'Install ClickHouse client'
+description: 'Installs a pinned clickhouse binary from the official packages host to /usr/local/bin'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Download and verify
+      env:
+        VERSION: 26.7.6.57
+        # Published next to the archive, as <archive>.sha512
+        SHA512: ad21d83a5a4a50cf4126635f21d87f234b951cf04b9357e4e75521a3f8862142cf480b5b8200c82dc3877376fdcbc4354b067c8fb07268a93394acdb67851776
+      run: |
+        cd "$RUNNER_TEMP"
+        ARCHIVE="clickhouse-common-static-${VERSION}-amd64.tgz"
+        curl -fsSLO --retry 3 "https://packages.clickhouse.com/tgz/stable/${ARCHIVE}"
+        echo "${SHA512}  ${ARCHIVE}" | sha512sum -c -
+        sudo tar -xzf "$ARCHIVE" -C /usr/local/bin --no-same-owner --strip-components=3 \
+          "clickhouse-common-static-${VERSION}/usr/bin/clickhouse"
+        rm "$ARCHIVE"
+      shell: bash

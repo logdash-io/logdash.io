@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuthCoreController } from './auth-core.controller';
 import { AuthGuard } from './guards/auth.guard';
 import { CustomJwtModule } from '../custom-jwt/custom-jwt.module';
 import { APP_GUARD } from '@nestjs/core';
@@ -15,6 +16,7 @@ import { PersonalApiKeyAuthModule } from '../../personal-api-key/auth/personal-a
     AuthEventModule,
     PersonalApiKeyAuthModule,
   ],
+  controllers: [AuthCoreController],
   providers: [AuthGuard, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AuthCoreModule {}

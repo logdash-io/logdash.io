@@ -31,6 +31,9 @@ export class HttpMonitorEntity {
   @Prop({ required: true, default: () => randomBytes(9).toString('base64url') })
   badgeKey: string;
 
+  @Prop({ required: false })
+  pushKey?: string;
+
   createdAt: Date;
   updatedAt: Date;
 }
@@ -41,3 +44,7 @@ export const HttpMonitorSchema = SchemaFactory.createForClass(HttpMonitorEntity)
 
 HttpMonitorSchema.index({ claimed: 1, createdAt: -1 });
 HttpMonitorSchema.index({ clusterId: 1 });
+HttpMonitorSchema.index(
+  { pushKey: 1 },
+  { unique: true, partialFilterExpression: { pushKey: { $exists: true } } },
+);

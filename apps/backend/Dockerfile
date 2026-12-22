@@ -24,4 +24,5 @@ ENV NODE_ENV=production
 ENV UV_THREADPOOL_SIZE=64
 COPY --from=build /usr/src/app/node_modules ./node_modules
 COPY --from=build /usr/src/app/dist ./dist
+USER node
 CMD ["node", "dist/main.js"]

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, UpdateQuery } from 'mongoose';
@@ -6,6 +7,7 @@ import { HttpMonitorEntity } from '../core/entities/http-monitor.entity';
 import { HttpMonitorNormalized } from '../core/entities/http-monitor.interface';
 import { HttpMonitorSerializer } from '../core/entities/http-monitor.serializer';
 import { UpdateHttpMonitorBody } from '../core/dto/update-http-monitor.body';
+import { HttpMonitorMode } from '../core/enums/http-monitor-mode.enum';
 import { AuditLog } from '../../audit-log/creation/audit-log-creation.service';
 import {
   AuditLogEntityAction,
@@ -36,6 +38,7 @@ export class HttpMonitorWriteService {
       notificationChannelsIds: dto.notificationChannelsIds,
       mode: dto.mode,
       claimed: false,
+      pushKey: dto.mode === HttpMonitorMode.Push ? this.generatePushKey() : undefined,
     });
 
     void this.auditLog.create({
@@ -131,6 +134,17 @@ export class HttpMonitorWriteService {
       updateQuery.notificationChannelsIds = dto.notificationChannelsIds;
     }
 
+    if (dto.mode === HttpMonitorMode.Push) {
+      await this.httpMonitorModel.updateOne(
+        {
+          _id: httpMonitorId,
+          mode: { $ne: HttpMonitorMode.Push },
+          pushKey: { $exists: false },
+        },
+        { pushKey: this.generatePushKey() },
+      );
+    }
+
     const entity = await this.httpMonitorModel.findByIdAndUpdate(httpMonitorId, updateQuery, {
       returnDocument: 'after',
     });
@@ -222,5 +236,9 @@ export class HttpMonitorWriteService {
     await this.httpMonitorModel.findByIdAndUpdate(httpMonitorId, {
       $set: { claimed: true },
     });
+  }
+
+  private generatePushKey(): string {
+    return randomBytes(16).toString('base64url');
   }
 }

@@ -1,24 +1,34 @@
 import { assertRequiredEnv } from './env-configs';
 
-describe('assertRequiredEnv', () => {
-  const { OUR_ENV, PERSONAL_API_KEY_HMAC_SECRET } = process.env;
+const REQUIRED = [
+  'ADMIN_SUPER_SECRET_ADMIN_KEY',
+  'AUTH_JWT_SECRET',
+  'LOGDASH_API_KEY',
+  'PERSONAL_API_KEY_HMAC_SECRET',
+  'STRIPE_SIGNATURE',
+  'TELEGRAM_UPTIME_BOT_SECRET',
+];
 
+describe('assertRequiredEnv', () => {
   beforeEach(() => {
-    process.env.OUR_ENV = 'prod';
+    jest.replaceProperty(process, 'env', {
+      ...process.env,
+      OUR_ENV: 'prod',
+      ...Object.fromEntries(REQUIRED.map((name) => [name, 'test'])),
+    });
   });
 
   afterEach(() => {
-    process.env.OUR_ENV = OUR_ENV;
-    process.env.PERSONAL_API_KEY_HMAC_SECRET = PERSONAL_API_KEY_HMAC_SECRET;
+    jest.restoreAllMocks();
   });
 
   it('passes when every required variable is set', () => {
     expect(() => assertRequiredEnv()).not.toThrow();
   });
 
-  it('names a required variable that is empty', () => {
-    process.env.PERSONAL_API_KEY_HMAC_SECRET = '';
+  it.each(REQUIRED)('names %s when it is empty', (name) => {
+    process.env[name] = '';
 
-    expect(() => assertRequiredEnv()).toThrow('PERSONAL_API_KEY_HMAC_SECRET is not set');
+    expect(() => assertRequiredEnv()).toThrow(`${name} is not set`);
   });
 });

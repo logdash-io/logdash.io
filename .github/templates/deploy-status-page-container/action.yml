@@ -11,9 +11,12 @@ inputs:
     required: true
   ssh-private-key:
     required: true
+  ssh-host-key:
+    required: true
 
   # Docker
-  image-name:
+  image:
+    description: 'Image to run, as <name>@sha256:<digest>'
     required: true
   server-port:
     required: true
@@ -29,30 +32,51 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    - name: Update image inside VPS
-      uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+    - name: Set up SSH
+      uses: './.github/templates/ssh-setup'
       with:
         host: ${{ inputs.host }}
-        USERNAME: ${{ inputs.username }}
-        PORT: ${{ inputs.port }}
-        KEY: ${{ inputs.ssh-private-key }}
-        script: |
-          set -e
-          umask 077
-          mkdir -p ~/logdash
-          ENV_FILE=~/logdash/${{ inputs.container-name }}.env
-          cat > "$ENV_FILE" <<'EOF'
-          VITE_API_BASE_URL=${{ inputs.api-base-url }}
-          LOGDASH_API_KEY=${{ inputs.logdash-api-key }}
-          SHUTDOWN_TIMEOUT=5
-          EOF
-          docker pull ${{ inputs.image-name }}
-          # SIGTERM first, so the server flushes its queued logs before it exits.
-          docker stop -t 10 ${{ inputs.container-name }} || true
-          docker rm -f ${{ inputs.container-name }} || true
-          docker run -d \
-          -p ${{ inputs.server-port }}:${{ inputs.application-port }} \
+        username: ${{ inputs.username }}
+        port: ${{ inputs.port }}
+        ssh-private-key: ${{ inputs.ssh-private-key }}
+        ssh-host-key: ${{ inputs.ssh-host-key }}
+
+    - name: Write env file
+      env:
+        VITE_API_BASE_URL: ${{ inputs.api-base-url }}
+        LOGDASH_API_KEY: ${{ inputs.logdash-api-key }}
+        SHUTDOWN_TIMEOUT: '5'
+      run: |
+        ./.github/scripts/write-env-file.sh "$RUNNER_TEMP/status-page.env" \
+          VITE_API_BASE_URL LOGDASH_API_KEY SHUTDOWN_TIMEOUT
+      shell: bash
+
+    - name: Update image inside VPS
+      env:
+        CONTAINER_NAME: ${{ inputs.container-name }}
+        IMAGE: ${{ inputs.image }}
+        PORTS: ${{ inputs.server-port }}:${{ inputs.application-port }}
+      run: |
+        ENV_FILE="logdash/${CONTAINER_NAME}.env"
+        ssh -F "$RUNNER_TEMP/ssh/config" prod \
+          "umask 077 && mkdir -p ~/logdash && cat > ~/'$ENV_FILE'" < "$RUNNER_TEMP/status-page.env"
+        ssh -F "$RUNNER_TEMP/ssh/config" prod \
+          "bash -s -- '$CONTAINER_NAME' '$IMAGE' '$PORTS' ~/'$ENV_FILE'" <<'EOF'
+        set -e
+        docker pull "$2"
+        # SIGTERM first, so the server flushes its queued logs before it exits.
+        docker stop -t 10 "$1" || true
+        docker rm -f "$1" || true
+        docker run -d \
+          -p "$3" \
           --restart=always \
-          --name ${{ inputs.container-name }} \
-          --env-file "$ENV_FILE" \
-          ${{ inputs.image-name }}
+          --name "$1" \
+          --env-file "$4" \
+          "$2"
+        EOF
+      shell: bash
+
+    - name: Remove SSH key and env file
+      if: always()
+      run: rm -rf "$RUNNER_TEMP/ssh" "$RUNNER_TEMP/status-page.env"
+      shell: bash

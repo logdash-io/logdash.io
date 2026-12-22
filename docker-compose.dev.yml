@@ -14,7 +14,7 @@ services:
     image: mongo:7
     restart: unless-stopped
     ports:
-      - '27017:27017'
+      - '127.0.0.1:27017:27017'
     volumes:
       - mongo-data:/data/db
     healthcheck:
@@ -29,7 +29,7 @@ services:
     image: redis:7
     restart: unless-stopped
     ports:
-      - '6379:6379'
+      - '127.0.0.1:6379:6379'
     volumes:
       - redis-data:/data
     healthcheck:
@@ -51,7 +51,7 @@ services:
       CLICKHOUSE_PASSWORD: logdash
       CLICKHOUSE_DB: logdash
     ports:
-      - '8123:8123'
+      - '127.0.0.1:8123:8123'
     volumes:
       - clickhouse-data:/var/lib/clickhouse
     # ClickHouse wants a large fd limit and complains in the log on every start

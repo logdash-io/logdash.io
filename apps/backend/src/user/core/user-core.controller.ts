@@ -1,5 +1,6 @@
 import { PublicDashboardMonitorsService } from '../../public-dashboard/monitors/public-dashboard-monitors.service';
 import { Body, Controller, ForbiddenException, Get, Post, Put } from '@nestjs/common';
+import { CurrentSessionId } from '../../auth/core/decorators/current-session-id.decorator';
 import { CurrentUserId } from '../../auth/core/decorators/current-user-id.decorator';
 import { UserReadService } from '../read/user-read.service';
 import { UserNormalized, UserSerialized } from './entities/user.interface';
@@ -50,11 +51,14 @@ export class UserCoreController {
 
   @Post('me/token')
   @ApiResponse({ type: TokenResponse })
-  public async renewSessionToken(@CurrentUserId() userId: string): Promise<TokenResponse> {
+  public async renewSessionToken(
+    @CurrentUserId() userId: string,
+    @CurrentSessionId() sessionId: string,
+  ): Promise<TokenResponse> {
     await this.readClaimedUserOrThrow(userId);
 
     return {
-      token: await this.jwtService.sign({ id: userId }),
+      token: await this.jwtService.sign({ id: userId, sid: sessionId }),
     };
   }
 

@@ -186,11 +186,7 @@ class HeroClaimState {
   }
 
   private async _signedIn(): Promise<void> {
-    const { user, token } = await this._readSession();
-
-    if (token) {
-      anonymousPreviewState.adoptSessionToken(token);
-    }
+    const { user } = await this._readSession();
 
     if (user && needsOnboarding(user)) {
       this._step = { kind: 'onboarding' };

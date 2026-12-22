@@ -22,6 +22,7 @@ import { CreateCustomDomainBody } from './dto/create-custom-domain.body';
 import { UpdateCustomDomainBody } from './dto/update-custom-domain.body';
 import { PublicDashboardReadService } from '../../public-dashboard/read/public-dashboard-read.service';
 import { Public } from '../../auth/core/decorators/is-public';
+import { NoRateLimit } from '../../shared/throttling/rate-limit.decorator';
 import { CustomDomainVerificationService } from '../verification/custom-domain-verification.service';
 import { CustomDomainStatus } from './enums/custom-domain-status.enum';
 import { ClusterReadService } from '../../cluster/read/cluster-read.service';
@@ -136,6 +137,7 @@ export class CustomDomainCoreController {
   }
 
   @Public()
+  @NoRateLimit()
   @Get('/custom_domains/check')
   public async checkDomain(@Query('domain') domain: string) {
     const isVerified = await this.customDomainVerificationService.isVerified(domain);

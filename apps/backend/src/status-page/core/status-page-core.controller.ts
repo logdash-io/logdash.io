@@ -9,6 +9,7 @@ import {
 } from '@nestjs/swagger';
 import { Response } from 'express';
 import { Public } from '../../auth/core/decorators/is-public';
+import { NoRateLimit } from '../../shared/throttling/rate-limit.decorator';
 import { StatusPageCompositionService } from '../composition/status-page-composition.service';
 import { StatusPageDto } from './dto/status-page.dto';
 
@@ -18,6 +19,7 @@ export class StatusPageCoreController {
   constructor(private readonly statusPageCompositionService: StatusPageCompositionService) {}
 
   @Public()
+  @NoRateLimit()
   @Get('/v1/status_pages/:statusPageId')
   @ApiOperation({ operationId: 'readStatusPage', summary: 'Read a public status page' })
   @ApiParam({ name: 'statusPageId', description: 'Status page id or its verified custom domain' })

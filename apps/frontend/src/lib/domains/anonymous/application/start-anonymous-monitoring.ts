@@ -18,20 +18,18 @@ export const startAnonymousMonitoring = async (dto: {
 
   try {
     dto.onStep?.('account');
-    const { token, clusterId, clusterName, anonymous } =
+    const { clusterId, clusterName, anonymous } =
       await ensureAnonymousSession(url);
     dto.onClusterName?.(clusterName);
 
     dto.onStep?.('check');
-    const monitor = await anonymousSessionService.createMonitor(
-      clusterId,
-      { name, url },
-      token,
-    );
-    await anonymousSessionService.claimMonitor(monitor.id, token);
+    const monitor = await anonymousSessionService.createMonitor(clusterId, {
+      name,
+      url,
+    });
+    await anonymousSessionService.claimMonitor(monitor.id);
 
     return {
-      token,
       clusterId,
       clusterName,
       monitorId: monitor.id,

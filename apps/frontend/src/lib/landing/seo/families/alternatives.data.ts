@@ -205,7 +205,7 @@ async def health():
           },
           {
             title: 'Move the heartbeats',
-            text: 'Kuma push URLs become a POST to https://api.logdash.io/ping/<httpMonitorId>, no auth, no body. Pro expects one every 15 seconds, so anything that pinged less often needs a heartbeat loop, plus a stamp file for scheduled jobs.',
+            text: 'Kuma push URLs become a POST to https://api.logdash.io/ping/<ping-key>, no auth, no body. Pro expects one every 15 seconds, so anything that pinged less often needs a heartbeat loop, plus a stamp file for scheduled jobs.',
           },
           {
             title: 'Turn the app off',
@@ -681,14 +681,14 @@ npx shadcn-svelte add https://logdash.io/r/svelte/status-page.json`,
 */15 * * * * /srv/app/bin/drain-outbox && touch /var/lib/heartbeat/drain-outbox
 
 # The heartbeat. Pings every 5 seconds while the stamp is under 20 minutes old.
-* * * * * for i in $(seq 12); do find /var/lib/heartbeat/drain-outbox -mmin -20 2>/dev/null | grep -q . && curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/6710b3f2c9a14e0021d9f8ab; sleep 5; done`,
+* * * * * for i in $(seq 12); do find /var/lib/heartbeat/drain-outbox -mmin -20 2>/dev/null | grep -q . && curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/YOUR_PING_KEY; sleep 5; done`,
       },
       {
         type: 'steps',
         items: [
           {
             title: 'Create a push monitor',
-            text: 'On Pro, add a monitor, choose "You send heartbeats", and copy the ping URL. The id in that URL is the only thing the endpoint needs.',
+            text: 'On Pro, add a monitor, choose "You send heartbeats", and copy the ping URL. The ping key in that URL is the only thing the endpoint needs.',
           },
           {
             title: 'Paste both lines',
@@ -785,7 +785,7 @@ npx shadcn-svelte add https://logdash.io/r/svelte/status-page.json`,
       {
         question: 'What is the Logdash heartbeat URL?',
         answer:
-          'POST https://api.logdash.io/ping/<httpMonitorId>. It is public, so there is no auth header, no body and no query string to get wrong.',
+          'POST https://api.logdash.io/ping/<ping-key>. It is public, so there is no auth header, no body and no query string to get wrong.',
       },
     ],
     updatedAt: '2026-10-02',
@@ -825,14 +825,14 @@ npx shadcn-svelte add https://logdash.io/r/svelte/status-page.json`,
 
 # A push monitor wants a ping in every 15-second window, so this line pings
 # every 5 seconds while the stamp is under 10 minutes old. Plain POST, no auth.
-* * * * * for i in $(seq 12); do find /var/lib/heartbeat/drain-queue -mmin -10 2>/dev/null | grep -q . && curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234; sleep 5; done`,
+* * * * * for i in $(seq 12); do find /var/lib/heartbeat/drain-queue -mmin -10 2>/dev/null | grep -q . && curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/YOUR_PING_KEY; sleep 5; done`,
       },
       {
         type: 'steps',
         items: [
           {
             title: 'Create a push monitor',
-            text: 'On Pro, add a monitor, choose "You send heartbeats" and copy the monitor id out of the ping URL.',
+            text: 'On Pro, add a monitor, choose "You send heartbeats" and copy the ping URL into the heartbeat line.',
           },
           {
             title: 'Stamp the job, ping from a heartbeat',
@@ -930,7 +930,7 @@ npx shadcn-svelte add https://logdash.io/r/svelte/status-page.json`,
       {
         question: 'Does Logdash do cron job monitoring?',
         answer:
-          'Yes, through push monitors on Pro, with one difference that matters. A monitor goes down on the first 15-second window without a POST to https://api.logdash.io/ping/<monitorId>, and there is no cron expression or grace period. So a job touches a stamp file when it succeeds, and a heartbeat line pings while the stamp is fresh.',
+          'Yes, through push monitors on Pro, with one difference that matters. A monitor goes down on the first 15-second window without a POST to https://api.logdash.io/ping/<ping-key>, and there is no cron expression or grace period. So a job touches a stamp file when it succeeds, and a heartbeat line pings while the stamp is fresh.',
       },
       {
         question: 'Which alert channels does Logdash support?',
@@ -1684,7 +1684,7 @@ func main() {
       {
         question: 'Can I monitor cron jobs like Hyperping heartbeats?',
         answer:
-          'Yes, on Pro, but not one ping per run. A push monitor expects POST https://api.logdash.io/ping/<httpMonitorId> in every 15-second window, with no grace setting. So the job touches a stamp file when it succeeds and a heartbeat line pings while the stamp is fresh. For plain schedule-based heartbeats, Hyperping is simpler.',
+          'Yes, on Pro, but not one ping per run. A push monitor expects POST https://api.logdash.io/ping/<ping-key> in every 15-second window, with no grace setting. So the job touches a stamp file when it succeeds and a heartbeat line pings while the stamp is fresh. For plain schedule-based heartbeats, Hyperping is simpler.',
       },
       {
         question: 'Can I get alerts without email?',
@@ -1754,7 +1754,7 @@ async def health(response: Response):
           },
           {
             title: 'Cover the jobs updown.io pulses',
-            text: 'For anything without a public URL, create a push monitor on Pro. It wants a POST to https://api.logdash.io/ping/<httpMonitorId> in every 15-second window, so a worker pings from its loop and a scheduled job touches a stamp that a heartbeat line reads.',
+            text: 'For anything without a public URL, create a push monitor on Pro. It wants a POST to https://api.logdash.io/ping/<ping-key> in every 15-second window, so a worker pings from its loop and a scheduled job touches a stamp that a heartbeat line reads.',
           },
           {
             title: 'Add Telegram and break something',
@@ -1907,7 +1907,7 @@ try {
           },
           {
             title: 'Cover the cron jobs the agent never watched',
-            text: 'On Pro, create a push monitor per scheduled job. It expects a POST to https://api.logdash.io/ping/<httpMonitorId> in every 15-second window, so the job touches a stamp file when it succeeds and a heartbeat line pings while the stamp is fresh.',
+            text: 'On Pro, create a push monitor per scheduled job. It expects a POST to https://api.logdash.io/ping/<ping-key> in every 15-second window, so the job touches a stamp file when it succeeds and a heartbeat line pings while the stamp is fresh.',
           },
           {
             title: 'Point the alerts at Telegram',

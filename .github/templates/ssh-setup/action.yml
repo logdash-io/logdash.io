@@ -1,0 +1,63 @@
+name: 'SSH setup'
+description: >
+  Writes an SSH config that only accepts the pinned host key of the prod server. The caller connects
+  with `ssh -F "$RUNNER_TEMP/ssh/config" prod` and removes "$RUNNER_TEMP/ssh" in an always() step.
+
+inputs:
+  host:
+    required: true
+  username:
+    required: true
+  port:
+    required: true
+  ssh-private-key:
+    required: true
+  ssh-host-key:
+    description: 'Public host keys of the server, one "<type> <base64>" per line'
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Write SSH config
+      env:
+        SSH_HOST: ${{ inputs.host }}
+        SSH_USER: ${{ inputs.username }}
+        SSH_PORT: ${{ inputs.port }}
+        SSH_KEY: ${{ inputs.ssh-private-key }}
+        SSH_HOST_KEY: ${{ inputs.ssh-host-key }}
+      run: |
+        umask 077
+        DIR="$RUNNER_TEMP/ssh"
+        mkdir -p "$DIR"
+
+        # HostKeyAlias below makes ssh look up "prod" here instead of the host and port.
+        while read -r TYPE KEY _; do
+          if [ -n "$KEY" ]; then
+            echo "prod $TYPE $KEY"
+          fi
+        done <<< "${SSH_HOST_KEY//$'\r'/}" > "$DIR/known_hosts"
+
+        # Prints the pinned fingerprints, and fails when there is no valid key.
+        if ! ssh-keygen -lf "$DIR/known_hosts"; then
+          echo "::error::The repository variable BACKEND_PROD_SSH_HOST_KEY is empty or holds no valid key, so the server cannot be verified. Run this on the server and save the output as the variable (Settings > Secrets and variables > Actions > Variables): cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub"
+          exit 1
+        fi
+
+        printf '%s\n' "$SSH_KEY" > "$DIR/key"
+        cat > "$DIR/config" <<EOF
+        Host prod
+          HostName $SSH_HOST
+          Port $SSH_PORT
+          User $SSH_USER
+          IdentityFile "$DIR/key"
+          IdentitiesOnly yes
+          BatchMode yes
+          HostKeyAlias prod
+          UserKnownHostsFile "$DIR/known_hosts"
+          GlobalKnownHostsFile /dev/null
+          StrictHostKeyChecking yes
+          ConnectTimeout 30
+          ServerAliveInterval 30
+        EOF
+      shell: bash

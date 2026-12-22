@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { RedisService } from '../../shared/redis/redis.service';
+import { RedisService, TtlOverwriteStrategy } from '../../shared/redis/redis.service';
 import {
-  MCP_OAUTH_CLIENT_TTL_SECONDS,
+  MCP_OAUTH_APPROVED_CLIENT_TTL_SECONDS,
   MCP_OAUTH_CODE_TTL_SECONDS,
   MCP_OAUTH_CONSENT_TTL_SECONDS,
+  MCP_OAUTH_UNAPPROVED_CLIENT_TTL_SECONDS,
   McpOAuthClient,
   McpOAuthCode,
   McpOAuthPendingConsent,
@@ -21,8 +22,15 @@ export class McpOAuthStoreService {
     await this.redis.set(
       `${CLIENT_PREFIX}${client.clientId}`,
       JSON.stringify(client),
-      MCP_OAUTH_CLIENT_TTL_SECONDS,
+      MCP_OAUTH_UNAPPROVED_CLIENT_TTL_SECONDS,
     );
+  }
+
+  public async keepApprovedClient(clientId: string): Promise<void> {
+    await this.redis.expire(`${CLIENT_PREFIX}${clientId}`, {
+      ttlSeconds: MCP_OAUTH_APPROVED_CLIENT_TTL_SECONDS,
+      ttlOverwriteStrategy: TtlOverwriteStrategy.SetAlways,
+    });
   }
 
   public async getClient(clientId: string): Promise<McpOAuthClient | null> {

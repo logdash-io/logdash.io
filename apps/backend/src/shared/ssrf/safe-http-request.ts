@@ -24,12 +24,12 @@ const DEFAULT_TOTAL_TIMEOUT_MS = 30_000;
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 
 /**
- * Dropped when a redirect leaves the origin the request was aimed at. Webhook
- * channels let users configure arbitrary headers, which commonly carry a token
- * for the receiver; replaying them to whatever host answers with a `Location`
- * would hand that token to a third party.
+ * The only headers kept when a redirect leaves the origin the request was aimed
+ * at. Webhook channels let users configure arbitrary headers, which commonly
+ * carry a token for the receiver under any name; replaying them to whatever host
+ * answers with a `Location` would hand that token to a third party.
  */
-const CREDENTIAL_HEADERS = ['authorization', 'cookie', 'proxy-authorization', 'www-authenticate'];
+const CROSS_ORIGIN_HEADERS = ['accept', 'content-type', 'user-agent'];
 
 const defaultValidateStatus = (status: number): boolean => status >= 200 && status < 300;
 
@@ -155,7 +155,7 @@ export async function safeHttpRequest(
       const crossOrigin = nextUrl.origin !== new URL(currentUrl).origin;
 
       if (crossOrigin) {
-        headers = filterHeaders(headers, (name) => CREDENTIAL_HEADERS.includes(name));
+        headers = filterHeaders(headers, (name) => !CROSS_ORIGIN_HEADERS.includes(name));
       }
 
       if (downgradesToGet(response.status, method)) {

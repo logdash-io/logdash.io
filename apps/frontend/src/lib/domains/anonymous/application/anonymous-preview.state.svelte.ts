@@ -15,12 +15,17 @@ import {
 } from '$lib/domains/shared/utils/address-names';
 import { watchHistory, type WatchHistory } from '../domain/watch-history';
 import { anonymousSessionService } from '../infrastructure/anonymous-session.service';
+import {
+  clearStoredPreview,
+  persistPreview,
+  readStoredPreview,
+} from '../infrastructure/preview-storage';
 import { writePreviewAddress } from './preview-address';
 import { startAnonymousMonitoring } from './start-anonymous-monitoring';
 
 const logger = createLogger('anonymous-preview.state', false);
 
-const PREVIEW_STORAGE_KEY = 'logdash_anonymous_preview_v0';
+const LOST_PREVIEW_STATUSES = [401, 403, 404];
 const PREVIEW_POLL_INTERVAL_MS = 5_000;
 const FIRST_CHECK_POLL_INTERVAL_MS = 1_000;
 const HISTORY_POLL_EVERY = 12;
@@ -55,11 +60,6 @@ type DemoTarget = {
 type PreviewHistory = {
   hours: (PingBucket | null)[];
   days: (PingBucket | null)[];
-};
-
-type StoredAnonymousPreview = {
-  preview: AnonymousPreview;
-  createdAt: number;
 };
 
 class AnonymousPreviewState {
@@ -182,7 +182,7 @@ class AnonymousPreviewState {
 
     this._stopPreviewPolling();
     this._stopDemoPolling();
-    this._clearStoredPreview();
+    clearStoredPreview();
 
     this._preview = null;
     this._submittedUrl = url;
@@ -217,7 +217,7 @@ class AnonymousPreviewState {
     this._preview = preview;
     this._creatingStep = null;
     this._phase = 'previewing';
-    this._persistPreview(preview);
+    persistPreview(preview);
 
     window.logdash?.track('preview_dashboard_created');
 
@@ -236,18 +236,10 @@ class AnonymousPreviewState {
     );
   }
 
-  public adoptSessionToken(token: string): void {
-    if (!this._preview) {
-      return;
-    }
-
-    this._preview = { ...this._preview, token };
-  }
-
   public handOffPreview(): void {
     this._stopPreviewPolling();
     this._stopDemoPolling();
-    this._clearStoredPreview();
+    clearStoredPreview();
     writePreviewAddress(null);
   }
 
@@ -286,10 +278,7 @@ class AnonymousPreviewState {
     preview: AnonymousPreview,
   ): Promise<AnonymousPreview> {
     try {
-      await anonymousSessionService.claimMonitor(
-        preview.monitorId,
-        preview.token,
-      );
+      await anonymousSessionService.claimMonitor(preview.monitorId);
 
       return preview;
     } catch (error) {
@@ -300,10 +289,9 @@ class AnonymousPreviewState {
       const monitor = await anonymousSessionService.createMonitor(
         preview.clusterId,
         { name: previewNameFromUrl(preview.url), url: preview.url },
-        preview.token,
       );
 
-      await anonymousSessionService.claimMonitor(monitor.id, preview.token);
+      await anonymousSessionService.claimMonitor(monitor.id);
 
       return { ...preview, monitorId: monitor.id };
     }
@@ -317,7 +305,7 @@ class AnonymousPreviewState {
 
   private _resetToIdle(): void {
     this._stopPreviewPolling();
-    this._clearStoredPreview();
+    clearStoredPreview();
 
     this._preview = null;
     this._submittedUrl = null;
@@ -383,16 +371,8 @@ class AnonymousPreviewState {
 
     try {
       const [hours, days] = await Promise.all([
-        anonymousSessionService.readHistory(
-          preview.monitorId,
-          '90h',
-          preview.token,
-        ),
-        anonymousSessionService.readHistory(
-          preview.monitorId,
-          '90d',
-          preview.token,
-        ),
+        anonymousSessionService.readHistory(preview.monitorId, '90h'),
+        anonymousSessionService.readHistory(preview.monitorId, '90d'),
       ]);
 
       if (this._isLivePreview(preview)) {
@@ -416,7 +396,6 @@ class AnonymousPreviewState {
       const pings = await anonymousSessionService.readPings(
         preview.clusterId,
         preview.monitorId,
-        preview.token,
       );
 
       if (!this._isLivePreview(preview) || request < this._pingsApplied) {
@@ -435,7 +414,13 @@ class AnonymousPreviewState {
     } catch (error) {
       logger.debug('Failed to read the preview pings', error);
 
-      if (!this._isLivePreview(preview) || readHttpErrorStatus(error) !== 404) {
+      const status = readHttpErrorStatus(error);
+
+      if (
+        !this._isLivePreview(preview) ||
+        !status ||
+        !LOST_PREVIEW_STATUSES.includes(status)
+      ) {
         return;
       }
 
@@ -586,18 +571,18 @@ class AnonymousPreviewState {
   }
 
   private _restorePreview(): void {
-    const stored = this._readStoredPreview();
+    const preview = readStoredPreview();
 
-    if (!stored) {
+    if (!preview) {
       return;
     }
 
-    this._preview = stored.preview;
-    this._clusterName = stored.preview.clusterName || null;
+    this._preview = preview;
+    this._clusterName = preview.clusterName || null;
     this._phase = 'previewing';
 
     if (!this._clusterName) {
-      void this._nameStoredPreview(stored.preview);
+      void this._nameStoredPreview(preview);
     }
   }
 
@@ -607,52 +592,6 @@ class AnonymousPreviewState {
     if (this._preview?.monitorId === preview.monitorId) {
       this._clusterName = clusterName;
     }
-  }
-
-  private _readStoredPreview(): StoredAnonymousPreview | null {
-    if (typeof sessionStorage === 'undefined') {
-      return null;
-    }
-
-    const raw = sessionStorage.getItem(PREVIEW_STORAGE_KEY);
-
-    if (!raw) {
-      return null;
-    }
-
-    try {
-      const stored = JSON.parse(raw) as StoredAnonymousPreview;
-
-      if (!stored?.preview?.token || !stored.preview.monitorId) {
-        this._clearStoredPreview();
-        return null;
-      }
-
-      return stored;
-    } catch (error) {
-      logger.debug('Failed to read the stored preview', error);
-      this._clearStoredPreview();
-
-      return null;
-    }
-  }
-
-  private _persistPreview(preview: AnonymousPreview): void {
-    if (typeof sessionStorage === 'undefined') {
-      return;
-    }
-
-    const stored: StoredAnonymousPreview = { preview, createdAt: Date.now() };
-
-    sessionStorage.setItem(PREVIEW_STORAGE_KEY, JSON.stringify(stored));
-  }
-
-  private _clearStoredPreview(): void {
-    if (typeof sessionStorage === 'undefined') {
-      return;
-    }
-
-    sessionStorage.removeItem(PREVIEW_STORAGE_KEY);
   }
 }
 

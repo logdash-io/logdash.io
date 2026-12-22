@@ -22,11 +22,16 @@ It identifies a domain or a project, never a person, and must **never** grant ac
 It comes in two kinds.
 The **domain key** is one per domain (`GET /clusters/:clusterId/ingest-key`), and the `app` field of each log and metric picks the app; an app name that is new to the domain becomes a project on its first write, up to the plan's project limit.
 The **service key** is one per project, the original kind, and ignores `app`.
+A Personal API Key can fetch the domain key only with `clusters:write`, because an ingest key lets its holder write data.
+Mongo holds a SHA-256 `valueHash`, which every lookup uses, and an AES-256-GCM `encryptedValue`, which only serves to show the key again.
+The encryption key comes from `PERSONAL_API_KEY_HMAC_SECRET`: without that secret ingest still works, but no existing key can be shown.
 _Avoid_: "the API key", "project key" (it's the *ingest* key specifically).
 
 **Session Token** (JWT):
-A 7-day bearer token minted at login (GitHub/Google). Carries only the user `id` and
-implies full access to everything that user owns. Used by the web app.
+A 7-day bearer token minted at login (GitHub/Google). Carries the user `id` and a session
+id (`sid`), and implies full access to everything that user owns. Used by the web app.
+Renewal keeps the `sid`, so `POST /auth/logout` revokes every token of that session.
+A successful account claim revokes the anonymous session that was sent and starts a new one.
 _Avoid_: "auth token", "bearer" (all three are bearers).
 
 ### Authorization concepts

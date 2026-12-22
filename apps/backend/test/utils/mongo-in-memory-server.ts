@@ -1,6 +1,7 @@
 import { MongooseModule, MongooseModuleOptions } from '@nestjs/mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createServer } from 'node:net';
+import os from 'node:os';
 
 const MAX_START_ATTEMPTS = 3;
 
@@ -48,6 +49,7 @@ export const rootMongooseTestModule = (options: MongooseModuleOptions = {}) =>
 
       return {
         uri: mongoUri,
+        runtimeAdapters: { os },
         ...options,
       };
     },

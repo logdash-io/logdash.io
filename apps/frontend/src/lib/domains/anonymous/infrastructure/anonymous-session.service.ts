@@ -7,7 +7,10 @@ import type {
 } from '$lib/domains/app/projects/domain/monitoring/ping-bucket';
 import { MonitorMode } from '$lib/domains/app/projects/domain/monitoring/monitor-mode';
 import type { Monitor } from '$lib/domains/app/projects/domain/monitoring/monitor';
-import { httpClient } from '$lib/domains/shared/http/http-client';
+import {
+  httpClient,
+  publicHttpClient,
+} from '$lib/domains/shared/http/http-client';
 
 const PINGS_LIMIT = 30;
 
@@ -31,11 +34,11 @@ export class AnonymousSessionService {
   public async createAnonymousUser(
     clusterName?: string,
   ): Promise<AnonymousUserDto> {
-    const response = await httpClient.post<CreateAnonymousUserResponseDto>(
-      '/users/anonymous',
-      { clusterName },
-      { requireAuth: false },
-    );
+    const response =
+      await publicHttpClient.post<CreateAnonymousUserResponseDto>(
+        '/users/anonymous',
+        { clusterName },
+      );
 
     return {
       token: response.token,
@@ -47,34 +50,23 @@ export class AnonymousSessionService {
   public createMonitor(
     clusterId: string,
     dto: { name: string; url: string },
-    token: string,
   ): Promise<Monitor> {
-    return httpClient.post<Monitor>(
-      `/clusters/${clusterId}/http_monitors`,
-      { name: dto.name, url: dto.url, mode: MonitorMode.PULL },
-      { requireAuth: false, customToken: token },
-    );
+    return httpClient.post<Monitor>(`/clusters/${clusterId}/http_monitors`, {
+      name: dto.name,
+      url: dto.url,
+      mode: MonitorMode.PULL,
+    });
   }
 
-  public claimMonitor(monitorId: string, token: string): Promise<void> {
-    return httpClient.post<void>(
-      `/http_monitors/${monitorId}/claim`,
-      {},
-      { requireAuth: false, customToken: token },
-    );
+  public claimMonitor(monitorId: string): Promise<void> {
+    return httpClient.post<void>(`/http_monitors/${monitorId}/claim`, {});
   }
 
-  public readPings(
-    clusterId: string,
-    monitorId: string,
-    token: string,
-  ): Promise<HttpPing[]> {
+  public readPings(clusterId: string, monitorId: string): Promise<HttpPing[]> {
     return httpClient.get<HttpPing[]>(
       `/clusters/${clusterId}/monitors/${monitorId}/http_pings`,
       {
         params: { limit: PINGS_LIMIT },
-        requireAuth: false,
-        customToken: token,
       },
     );
   }
@@ -82,44 +74,38 @@ export class AnonymousSessionService {
   public async readHistory(
     monitorId: string,
     period: PingBucketPeriod,
-    token: string,
   ): Promise<(PingBucket | null)[]> {
     const response = await httpClient.get<PingBucketsResponse>(
       `/monitors/${monitorId}/http_ping_buckets`,
       {
         params: { period },
-        requireAuth: false,
-        customToken: token,
       },
     );
 
     return response.buckets.reverse();
   }
 
-  public listClusters(token: string): Promise<Cluster[]> {
-    return httpClient.get<Cluster[]>('/users/me/clusters', {
-      requireAuth: false,
-      customToken: token,
-    });
+  public listClusters(): Promise<Cluster[]> {
+    return httpClient.get<Cluster[]>('/users/me/clusters');
   }
 
   public readDemo(): Promise<DemoTargetDto> {
-    return httpClient.get<DemoTargetDto>('/demo', { requireAuth: false });
+    return publicHttpClient.get<DemoTargetDto>('/demo');
   }
 
   public readDemoMonitors(clusterId: string): Promise<Monitor[]> {
-    return httpClient.get<Monitor[]>(`/clusters/${clusterId}/http_monitors`, {
-      requireAuth: false,
-    });
+    return publicHttpClient.get<Monitor[]>(
+      `/clusters/${clusterId}/http_monitors`,
+    );
   }
 
   public async readDemoHistory(
     clusterId: string,
     monitorId: string,
   ): Promise<(PingBucket | null)[]> {
-    const response = await httpClient.get<PingBucketsResponse>(
+    const response = await publicHttpClient.get<PingBucketsResponse>(
       `/clusters/${clusterId}/monitors/${monitorId}/http_ping_buckets`,
-      { params: { period: '90h' }, requireAuth: false },
+      { params: { period: '90h' } },
     );
 
     return response.buckets.reverse();
@@ -129,9 +115,9 @@ export class AnonymousSessionService {
     clusterId: string,
     monitorId: string,
   ): Promise<HttpPing[]> {
-    return httpClient.get<HttpPing[]>(
+    return publicHttpClient.get<HttpPing[]>(
       `/clusters/${clusterId}/monitors/${monitorId}/http_pings`,
-      { params: { limit: PINGS_LIMIT }, requireAuth: false },
+      { params: { limit: PINGS_LIMIT } },
     );
   }
 }

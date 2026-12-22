@@ -10,7 +10,8 @@ import { LogReadService } from '../../log/read/log-read.service';
 import { ProjectNormalized } from '../../project/core/entities/project.interface';
 import { ProjectReadService } from '../../project/read/project-read.service';
 import { RequestUser } from '../../auth/core/types/authenticated-request.type';
-import { Action, ACTION_RANK } from '../../personal-api-key/core/enums/action.enum';
+import { Action } from '../../personal-api-key/core/enums/action.enum';
+import { holdsScope } from '../../personal-api-key/core/holds-scope';
 import { Resource } from '../../personal-api-key/core/enums/resource.enum';
 import { getClusterPlanConfig } from '../../shared/configs/cluster-plan-configs';
 import { getProjectPlanConfig } from '../../shared/configs/project-plan-configs';
@@ -784,10 +785,7 @@ export class McpToolsService {
   }
 
   private allows(user: RequestUser, resources: Resource[], action: Action): boolean {
-    return resources.some((resource) => {
-      const held = user.scopes?.find((scope) => scope.resource === resource)?.action ?? Action.None;
-      return ACTION_RANK[held] >= ACTION_RANK[action];
-    });
+    return resources.some((resource) => holdsScope(user.scopes, { resource, action }));
   }
 
   private reach(user: RequestUser, member: ClusterNormalized[]): ClusterNormalized[] {

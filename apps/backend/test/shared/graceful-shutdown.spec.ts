@@ -1,4 +1,5 @@
 import { MongoClient } from 'mongodb';
+import os from 'node:os';
 import request from 'supertest';
 import { LogLevel } from '../../src/log/core/enums/log-level.enum';
 import { MetricOperation } from '../../src/metric/core/enums/metric-operation.enum';
@@ -49,7 +50,9 @@ describe('Graceful shutdown', () => {
     });
     expect(await logs.json()).toEqual([{ message: 'queued before shutdown' }]);
 
-    const mongo = await MongoClient.connect(`mongodb://${host}:${port}`);
+    const mongo = await MongoClient.connect(`mongodb://${host}:${port}`, {
+      runtimeAdapters: { os },
+    });
     const metricCount = await mongo.db(name).collection(metricsCollection).countDocuments();
     await mongo.close();
     expect(metricCount).toBeGreaterThan(0);

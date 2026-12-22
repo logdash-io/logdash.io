@@ -8,6 +8,7 @@ import { Model } from 'mongoose';
 import { ProjectSerializer } from '../../src/project/core/entities/project.serializer';
 import { ProjectTier } from '../../src/project/core/enums/project-tier.enum';
 import { ApiKeyEntity } from '../../src/api-key/core/entities/api-key.entity';
+import { encryptIngestKeyValue } from '../../src/api-key/core/ingest-key.encryption';
 
 export class ProjectUtils {
   private projectModel: Model<ProjectEntity>;
@@ -34,11 +35,13 @@ export class ProjectUtils {
       clusterId: params?.clusterId,
     });
 
-    const apiKey = await this.apiKeyModel.create({
+    const apiKey = `some-api-key-${Math.random()}`;
+
+    await this.apiKeyModel.create({
       projectId: project._id.toString(),
-      value: `some-api-key-${Math.random()}`,
+      ...encryptIngestKeyValue(apiKey),
     });
 
-    return { ...ProjectSerializer.normalize(project), apiKey: apiKey.value };
+    return { ...ProjectSerializer.normalize(project), apiKey };
   }
 }

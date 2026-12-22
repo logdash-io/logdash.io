@@ -1,18 +1,13 @@
-# This repository is PUBLIC, so GitHub Actions artifacts here are downloadable by any
-# GitHub user. The encrypted ClickHouse dump below is therefore only as private as
-# BACKEND_BACKUP_ARTIFACT_KEY: keep it a high-entropy random value, never a passphrase,
-# and rotate it if it is ever suspected of leaking.
+# This repository is PUBLIC, and so are the log and the artifacts of this workflow. Print no
+# table details or row counts, and keep the dump in the private R2 bucket.
 #
-# encrypt-backup.sh derives keys with PBKDF2-HMAC-SHA256 at 600k iterations. Artifacts
-# created before that change used a single SHA-256 pass and are much cheaper to attack.
-#
-# TODO(security): move the sink to a private S3/R2 bucket with SSE-KMS, authenticating
-# via OIDC role assumption, so the dumps are not public at all.
+# BACKEND_BACKUP_ARTIFACT_KEY encrypts the dump before the upload: keep it a high-entropy
+# random value, never a passphrase, and rotate it if it is ever suspected of leaking.
 name: Clickhouse backup (prod)
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '23 */6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -20,17 +15,25 @@ permissions:
 
 jobs:
   backup:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Check Backup Storage Settings
+        env:
+          BACKEND_BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.BACKEND_BACKUP_R2_ACCESS_KEY_ID }}
+          BACKEND_BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.BACKEND_BACKUP_R2_SECRET_ACCESS_KEY }}
+          BACKEND_BACKUP_R2_ENDPOINT: ${{ vars.BACKEND_BACKUP_R2_ENDPOINT }}
+          BACKEND_BACKUP_R2_BUCKET: ${{ vars.BACKEND_BACKUP_R2_BUCKET }}
+        run: ./.github/scripts/backup-storage.sh check
+        shell: bash
 
       - name: Install ClickHouse Client
-        run: |
-          curl https://clickhouse.com/ | sh
-          sudo ./clickhouse install
-        shell: bash
+        uses: './.github/templates/install-clickhouse-client'
 
       - name: Open ClickHouse tunnel
         uses: './.github/templates/clickhouse-tunnel'
@@ -39,35 +42,30 @@ jobs:
           ssh-port: ${{ secrets.BACKEND_PROD_SSH_PORT }}
           ssh-user: ${{ secrets.BACKEND_PROD_SSH_USER }}
           ssh-private-key: ${{ secrets.BACKEND_PROD_SSH_KEY }}
+          ssh-host-key: ${{ vars.BACKEND_PROD_SSH_HOST_KEY }}
           clickhouse-host: ${{ secrets.BACKEND_PROD_CLICKHOUSE_EXTERNAL_HOST }}
           ports: ${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }}
 
       - name: Create ClickHouse Backup
+        env:
+          CLICKHOUSE_PORT: ${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }}
+          CLICKHOUSE_USER: ${{ secrets.BACKEND_PROD_CLICKHOUSE_USER }}
+          CLICKHOUSE_PASSWORD: ${{ secrets.BACKEND_PROD_CLICKHOUSE_PASSWORD }}
         run: |
           # Create backup directory
           mkdir -p backup
 
-          # Get current timestamp for backup name
-          TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
-          BACKUP_NAME="clickhouse_backup_prod_${TIMESTAMP}"
+          TIMESTAMP=$(date -u +"%Y%m%dT%H%M%SZ")
 
           # Through the SSH tunnel opened above. clickhouse client skips compression for
-          # localhost, so every call turns it back on to keep the tunnel fast.
-          CLICKHOUSE_HOST=127.0.0.1
+          # localhost, so every call turns it back on to keep the tunnel fast. It reads
+          # CLICKHOUSE_USER and CLICKHOUSE_PASSWORD from the environment.
+          CLIENT=(clickhouse client --host=127.0.0.1 --port="$CLICKHOUSE_PORT" --compression=1 --database=default)
 
           echo "Trying to connect to clickhouse..."
 
           # Create backup using clickhouse-client
-          clickhouse-client \
-            --host=${CLICKHOUSE_HOST} \
-            --compression=1 \
-            --port=${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }} \
-            --user="${{ secrets.BACKEND_PROD_CLICKHOUSE_USER }}" \
-            --password="${{ secrets.BACKEND_PROD_CLICKHOUSE_PASSWORD }}" \
-            --database=default \
-            --query="SELECT * FROM system.tables WHERE database = 'default' FORMAT TSV" > backup/tables_list.tsv
-
-          echo "Tables list: $(cat backup/tables_list.tsv)"
+          "${CLIENT[@]}" --query="SELECT * FROM system.tables WHERE database = 'default' FORMAT TSV" > backup/tables_list.tsv
 
           # Initialize backup summary
           {
@@ -80,40 +78,15 @@ jobs:
           # Backup all tables in default database
           while IFS=$'\t' read -r database table _; do
             if [ "$database" = "default" ] && [ "$table" != "tables_list" ]; then
-              echo "🔧 Backing up table: $table"
-              
               # Get row count before backup
-              ROW_COUNT=$(./clickhouse client \
-                --host="${CLICKHOUSE_HOST}" \
-                --compression=1 \
-                --port=${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }} \
-                --user="${{ secrets.BACKEND_PROD_CLICKHOUSE_USER }}" \
-                --password="${{ secrets.BACKEND_PROD_CLICKHOUSE_PASSWORD }}" \
-                --database=default \
-                --query="SELECT COUNT(*) FROM $table")
-              
-              echo "📋 Table: $table - Rows: $ROW_COUNT"
+              ROW_COUNT=$("${CLIENT[@]}" --query="SELECT COUNT(*) FROM $table")
               echo "Table: $table - Rows: $ROW_COUNT" >> backup/backup_summary.txt
               
               # Backup schema
-              ./clickhouse client \
-                --host="${CLICKHOUSE_HOST}" \
-                --compression=1 \
-                --port=${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }} \
-                --user="${{ secrets.BACKEND_PROD_CLICKHOUSE_USER }}" \
-                --password="${{ secrets.BACKEND_PROD_CLICKHOUSE_PASSWORD }}" \
-                --database=default \
-                --query="SHOW CREATE TABLE $table" > "backup/${table}_schema.sql"
+              "${CLIENT[@]}" --query="SHOW CREATE TABLE $table" > "backup/${table}_schema.sql"
               
               # Backup data
-              ./clickhouse client \
-                --host="${CLICKHOUSE_HOST}" \
-                --compression=1 \
-                --port=${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }} \
-                --user="${{ secrets.BACKEND_PROD_CLICKHOUSE_USER }}" \
-                --password="${{ secrets.BACKEND_PROD_CLICKHOUSE_PASSWORD }}" \
-                --database=default \
-                --query="SELECT * FROM $table FORMAT Native" > "backup/${table}_data.native"
+              "${CLIENT[@]}" --query="SELECT * FROM $table FORMAT Native" > "backup/${table}_data.native"
             fi
           done < backup/tables_list.tsv
 
@@ -121,11 +94,7 @@ jobs:
           echo "" >> backup/backup_summary.txt
           echo "Backup completed at: $(date -u +"%Y-%m-%d %H:%M:%S UTC")" >> backup/backup_summary.txt
 
-          # Display backup summary
-          echo ""
-          echo "📊 BACKUP COMPLETED - SUMMARY:"
-          echo "=============================="
-          cat backup/backup_summary.txt
+          echo "✅ ClickHouse dump completed"
 
           # Create metadata file
           {
@@ -136,35 +105,37 @@ jobs:
           } > backup/metadata.txt
 
           # Compress backup
-          tar -czf "${BACKUP_NAME}.tar.gz" backup/
+          tar -czf backup.tar.gz backup/
 
-          # Set output for artifact name
-          echo "BACKUP_NAME=${BACKUP_NAME}" >> "$GITHUB_ENV"
+          echo "OBJECT_KEY=clickhouse/${TIMESTAMP}-${GITHUB_RUN_ID}.tar.gz.enc" >> "$GITHUB_ENV"
         shell: bash
 
       - name: Encrypt Backup
+        env:
+          ENCRYPTION_KEY: ${{ secrets.BACKEND_BACKUP_ARTIFACT_KEY }}
         run: |
-          echo "🔐 Encrypting backup artifact..."
+          echo "🔐 Encrypting backup..."
 
           # Make script executable
           chmod +x .github/scripts/encrypt-backup.sh
 
           # Encrypt the backup
           ./.github/scripts/encrypt-backup.sh \
-            "${BACKUP_NAME}.tar.gz" \
-            "${BACKUP_NAME}.tar.gz.enc" \
-            "${{ secrets.BACKEND_BACKUP_ARTIFACT_KEY }}"
+            backup.tar.gz \
+            backup.tar.gz.enc
 
           # Remove unencrypted file for security
-          rm -f "${BACKUP_NAME}.tar.gz"
+          rm -f backup.tar.gz
 
           echo "✅ Backup encrypted and ready for upload"
         shell: bash
 
-      - name: Upload Backup Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.BACKUP_NAME }}
-          path: ${{ env.BACKUP_NAME }}.tar.gz.enc
-          retention-days: 14
+      - name: Upload Backup
+        env:
+          BACKEND_BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.BACKEND_BACKUP_R2_ACCESS_KEY_ID }}
+          BACKEND_BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.BACKEND_BACKUP_R2_SECRET_ACCESS_KEY }}
+          BACKEND_BACKUP_R2_ENDPOINT: ${{ vars.BACKEND_BACKUP_R2_ENDPOINT }}
+          BACKEND_BACKUP_R2_BUCKET: ${{ vars.BACKEND_BACKUP_R2_BUCKET }}
+        run: ./.github/scripts/backup-storage.sh upload backup.tar.gz.enc "$OBJECT_KEY"
+        shell: bash
 

@@ -16,6 +16,7 @@ import {
 import { ApiBearerAuth, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { isIP } from 'node:net';
 import { Public } from '../../auth/core/decorators/is-public';
+import { NoRateLimit } from '../../shared/throttling/rate-limit.decorator';
 import { CurrentUserId } from '../../auth/core/decorators/current-user-id.decorator';
 import { ClusterMemberGuard } from '../../cluster/guards/cluster-member/cluster-member.guard';
 import { ClusterReadCachedService } from '../../cluster/read/cluster-read-cached.service';
@@ -455,6 +456,7 @@ export class WebAnalyticsCoreController {
   }
 
   @Public()
+  @NoRateLimit()
   @Post('web_events')
   @HttpCode(202)
   @ApiResponse({ status: 202, description: 'Events accepted for processing' })
@@ -469,6 +471,7 @@ export class WebAnalyticsCoreController {
   }
 
   @Public()
+  @NoRateLimit()
   @Post('events')
   @HttpCode(202)
   @ApiSecurity('project-api-key')

@@ -57,7 +57,7 @@ export const assetsPages: SeoPage[] = [
       { type: 'heading', text: 'No custom headers, no auth' },
       {
         type: 'paragraph',
-        text: 'A monitor sends a plain GET with no custom headers, no bearer token and no body. The URL also has to resolve to a public address, so localhost and private IP ranges are refused. That means the monitored route has to be public. For a health route that is the right design anyway: one boolean in the body, no versions, no hostnames, nothing worth stealing. If the API only lives on a private network, push monitors on Pro flip the direction: something inside calls `POST https://api.logdash.io/ping/<monitorId>` at least once every 15 seconds, and silence is the failure.',
+        text: 'A monitor sends a plain GET with no custom headers, no bearer token and no body. The URL also has to resolve to a public address, so localhost and private IP ranges are refused. That means the monitored route has to be public. For a health route that is the right design anyway: one boolean in the body, no versions, no hostnames, nothing worth stealing. If the API only lives on a private network, push monitors on Pro flip the direction: something inside calls `POST https://api.logdash.io/ping/<ping-key>` at least once every 15 seconds, and silence is the failure.',
       },
       { type: 'heading', text: 'The route to point it at' },
       {
@@ -534,7 +534,7 @@ webhooks.get('/webhooks/stripe', async (req, res) => {
       { type: 'heading', text: 'Cron webhook monitoring' },
       {
         type: 'paragraph',
-        text: 'Push monitors flip the direction. Your code calls `POST https://api.logdash.io/ping/<monitorId>` with no auth header and no body, and the monitor goes down when a check window passes without a call. Push monitors are on Pro, where the window is 15 seconds. That fits a worker or a queue consumer that loops all day. It does not fit a crontab line that runs hourly or nightly, because the monitor would go down 15 seconds after every run. For those, Healthchecks.io or Cronitor, with a cron expression and a grace period per job, are the better tool.',
+        text: 'Push monitors flip the direction. Your code calls `POST https://api.logdash.io/ping/<ping-key>` with no auth header and no body, and the monitor goes down when a check window passes without a call. Push monitors are on Pro, where the window is 15 seconds. That fits a worker or a queue consumer that loops all day. It does not fit a crontab line that runs hourly or nightly, because the monitor would go down 15 seconds after every run. For those, Healthchecks.io or Cronitor, with a cron expression and a grace period per job, are the better tool.',
       },
       {
         type: 'code',
@@ -544,7 +544,7 @@ webhooks.get('/webhooks/stripe', async (req, res) => {
 # reads as a missed window. Keep one pass plus the sleep under 15 s.
 while true; do
   /srv/app/bin/drain-queue \\
-    && curl -fsS -m 5 -X POST https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234
+    && curl -fsS -m 5 -X POST https://api.logdash.io/ping/YOUR_PING_KEY
   sleep 10
 done`,
       },
@@ -879,7 +879,7 @@ app.listen(3000);`,
         code: `#!/bin/sh
 # Password from ~/.pgpass, -w never prompts for one.
 # MySQL: mysql -h 127.0.0.1 -u app -e 'select 1' app
-PING=https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234
+PING=https://api.logdash.io/ping/YOUR_PING_KEY
 
 while true; do
   psql -w -h 127.0.0.1 -U app -d app -tAc 'select 1' > /dev/null 2>&1 \\

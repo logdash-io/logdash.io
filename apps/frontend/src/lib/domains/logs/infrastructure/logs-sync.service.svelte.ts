@@ -1,8 +1,5 @@
-import { getCookieValue } from '$lib/domains/shared/utils/client-cookies.utils.js';
-import { ACCESS_TOKEN_COOKIE_NAME } from '$lib/domains/shared/utils/cookies.utils.js';
-import { envConfig } from '$lib/domains/shared/utils/env-config.js';
+import { RoutePath } from '$lib/domains/shared/route-path.js';
 import { createLogger } from '$lib/domains/shared/logger';
-import { EventSource, type ErrorEvent } from 'eventsource';
 import type { Log } from '../domain/log';
 
 const logger = createLogger('logs-sync.service', true);
@@ -51,17 +48,7 @@ export class LogsSyncService {
       this._unsubscribe?.();
 
       this._syncConnection = new EventSource(
-        `${envConfig.apiBaseUrl}/clusters/${config.clusterId}/logs/sse`,
-        {
-          fetch: (input, init) =>
-            fetch(input, {
-              ...init,
-              headers: {
-                ...init.headers,
-                Authorization: `Bearer ${getCookieValue(ACCESS_TOKEN_COOKIE_NAME, document.cookie)}`,
-              },
-            }),
-        },
+        `${RoutePath.BACKEND_PROXY}/clusters/${config.clusterId}/logs/sse`,
       );
 
       const onOpen = (event: Event): void => {
@@ -71,7 +58,7 @@ export class LogsSyncService {
         resolve();
       };
 
-      const onError = (event: ErrorEvent): void => {
+      const onError = (event: Event): void => {
         logger.error('SSE connection error:', event);
         this._failed = true;
         this._config?.onError?.();

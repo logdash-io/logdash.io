@@ -4,23 +4,18 @@ import axios, {
   type AxiosRequestConfig,
   type AxiosResponse,
 } from 'axios';
-import { getCookieValue } from '$lib/domains/shared/utils/client-cookies.utils';
-import { ACCESS_TOKEN_COOKIE_NAME } from '$lib/domains/shared/utils/cookies.utils';
+import { RoutePath } from '$lib/domains/shared/route-path';
 import { envConfig } from '$lib/domains/shared/utils/env-config';
 
-export interface HttpRequestOptions
-  extends Omit<AxiosRequestConfig, 'url' | 'method'> {
-  requireAuth?: boolean;
-  customToken?: string;
-}
+export type HttpRequestOptions = Omit<AxiosRequestConfig, 'url' | 'method'>;
 
 export class HttpClient {
   private axiosInstance: AxiosInstance;
   private unauthorizedHandlers: (() => void)[] = [];
 
-  constructor(baseURL?: string) {
+  constructor(baseURL: string) {
     this.axiosInstance = axios.create({
-      baseURL: baseURL || envConfig.apiBaseUrl,
+      baseURL,
       headers: {
         'Content-Type': 'application/json',
       },
@@ -42,45 +37,10 @@ export class HttpClient {
     );
   }
 
-  private getAccessToken(): string | undefined {
-    if (typeof document === 'undefined') {
-      return undefined;
-    }
-    return getCookieValue(ACCESS_TOKEN_COOKIE_NAME, document.cookie);
-  }
-
   private triggerUnauthorized(): void {
     for (const handler of this.unauthorizedHandlers) {
       handler();
     }
-  }
-
-  private buildHeaders(options: HttpRequestOptions): Record<string, string> {
-    const headers: Record<string, string> = {};
-
-    // Copy existing headers, converting to strings
-    if (options.headers) {
-      const existingHeaders = options.headers;
-      if (typeof existingHeaders === 'object' && existingHeaders !== null) {
-        Object.entries(existingHeaders).forEach(([key, value]) => {
-          if (value !== undefined && value !== null) {
-            headers[key] = String(value);
-          }
-        });
-      }
-    }
-
-    const requireAuth = options.requireAuth ?? true;
-    const customToken = options.customToken;
-
-    if (requireAuth || customToken) {
-      const token = customToken || this.getAccessToken();
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-    }
-
-    return headers;
   }
 
   registerUnauthorizedHandler(handler: () => void): () => void {
@@ -95,7 +55,7 @@ export class HttpClient {
   async get<T>(url: string, options: HttpRequestOptions = {}): Promise<T> {
     const response: AxiosResponse<T> = await this.axiosInstance.get(
       url,
-      this.toRequestConfig(options),
+      options,
     );
     return response.data;
   }
@@ -108,7 +68,7 @@ export class HttpClient {
     const response: AxiosResponse<T> = await this.axiosInstance.post(
       url,
       data,
-      this.toRequestConfig(options),
+      options,
     );
     return response.data;
   }
@@ -121,7 +81,7 @@ export class HttpClient {
     const response: AxiosResponse<T> = await this.axiosInstance.put(
       url,
       data,
-      this.toRequestConfig(options),
+      options,
     );
     return response.data;
   }
@@ -129,34 +89,11 @@ export class HttpClient {
   async delete<T>(url: string, options: HttpRequestOptions = {}): Promise<T> {
     const response: AxiosResponse<T> = await this.axiosInstance.delete(
       url,
-      this.toRequestConfig(options),
+      options,
     );
     return response.data;
-  }
-
-  async patch<T>(
-    url: string,
-    data?: unknown,
-    options: HttpRequestOptions = {},
-  ): Promise<T> {
-    const response: AxiosResponse<T> = await this.axiosInstance.patch(
-      url,
-      data,
-      this.toRequestConfig(options),
-    );
-    return response.data;
-  }
-
-  private toRequestConfig(options: HttpRequestOptions): AxiosRequestConfig {
-    const config: HttpRequestOptions = {
-      ...options,
-      headers: this.buildHeaders(options),
-    };
-    delete config.requireAuth;
-    delete config.customToken;
-    return config;
   }
 }
 
-// Global HTTP client instance
-export const httpClient = new HttpClient();
+export const httpClient = new HttpClient(RoutePath.BACKEND_PROXY);
+export const publicHttpClient = new HttpClient(envConfig.apiBaseUrl);

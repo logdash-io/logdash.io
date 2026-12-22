@@ -2,7 +2,6 @@ import { readHttpErrorStatus } from '$lib/domains/shared/http/http-error';
 import { match } from 'ts-pattern';
 
 export type AnonymousPreview = {
-  token: string;
   clusterId: string;
   clusterName: string;
   monitorId: string;

@@ -100,6 +100,7 @@ export class AuthGuard implements CanActivate {
 
     request.user = {
       id: payload.id,
+      sid: payload.sid,
       scopes: ALL_ACCESS,
       access: { kind: 'all' },
       viaPersonalKey: false,

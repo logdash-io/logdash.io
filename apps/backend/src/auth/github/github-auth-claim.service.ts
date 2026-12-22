@@ -21,7 +21,6 @@ import { ClusterReadService } from '../../cluster/read/cluster-read.service';
 import { ClusterWriteService } from '../../cluster/write/cluster-write.service';
 import { LogdashLogger } from '../../shared/logdash/aggregate-logger';
 import { AUTH_LOGGER } from '../../shared/logdash/logdash-tokens';
-import { ClusterRole } from '../../cluster/core/enums/cluster-role.enum';
 
 @Injectable()
 export class GithubAuthClaimService {
@@ -38,8 +37,7 @@ export class GithubAuthClaimService {
   ) {}
 
   public async claimAccount(dto: GithubClaimProjectBody): Promise<TokenResponse> {
-    // never log dto.accessToken - it is a live session jwt that stays valid for
-    // the claimed account until it expires
+    // never log dto.accessToken - it is a live session jwt until the claim succeeds
     this.logger.log(`Claiming account`);
 
     const githubAccessToken = await this.authGithubDataService.getAccessToken(dto.githubCode);
@@ -67,7 +65,7 @@ export class GithubAuthClaimService {
     const existingTempUserById = await this.userReadService.readByIdOrThrow(userId);
 
     const response = userWithThisEmail
-      ? await this.claimExistingUser(existingTempUserById.id, userWithThisEmail.id)
+      ? await this.claimExistingUser(existingTempUserById, userWithThisEmail)
       : await this.claimNewUser({
           avatar,
           email,
@@ -80,14 +78,29 @@ export class GithubAuthClaimService {
 
     this.emitter.emitAccountClaimedEvent({ userId: userWithThisEmail?.id ?? userId });
 
+    if (existingTempUserById.accountClaimStatus === AccountClaimStatus.Anonymous) {
+      await this.jwtService.revokeSession(tokenPayload.sid);
+    }
+
     return response;
   }
 
   private async claimExistingUser(
-    tempUserId: string,
-    existingUserId: string,
+    tempUser: UserNormalized,
+    existingUser: UserNormalized,
   ): Promise<TokenResponse> {
+    const tempUserId = tempUser.id;
+    const existingUserId = existingUser.id;
+
     this.logger.log(`Handling existing user`, { tempUserId, existingUserId });
+
+    if (existingUser.authMethod && existingUser.authMethod !== AuthMethod.Github) {
+      this.logger.warn(`Account was created with a different auth method`, {
+        userId: existingUserId,
+        authMethod: existingUser.authMethod,
+      });
+      throw new UnauthorizedException('Account was created with a different sign in method');
+    }
 
     // if user is already logged in to his account
     if (tempUserId === existingUserId) {
@@ -95,6 +108,10 @@ export class GithubAuthClaimService {
       return {
         token: await this.jwtService.sign({ id: existingUserId }),
       };
+    }
+
+    if (tempUser.accountClaimStatus !== AccountClaimStatus.Anonymous) {
+      throw new BadRequestException('User already claimed');
     }
 
     const isWithinLimit =
@@ -107,13 +124,17 @@ export class GithubAuthClaimService {
       throw new ConflictException('User has reached the service limit');
     }
 
+    if (!existingUser.authMethod) {
+      await this.userWriteService.update({ id: existingUserId, authMethod: AuthMethod.Github });
+    }
+
     const affectedClusters = await this.clusterReadService.readByCreatorId(tempUserId);
 
     for (const cluster of affectedClusters) {
-      await this.clusterWriteService.update({
-        id: cluster.id,
-        creatorId: existingUserId,
-        roles: { [existingUserId]: ClusterRole.Creator },
+      await this.clusterWriteService.transferOwnership({
+        clusterId: cluster.id,
+        fromUserId: tempUserId,
+        toUserId: existingUserId,
       });
     }
 

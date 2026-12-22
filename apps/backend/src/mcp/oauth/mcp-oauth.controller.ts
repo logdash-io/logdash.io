@@ -6,6 +6,7 @@ import {
   ThrottleAccountCreation,
   ThrottleOauthExchange,
 } from '../../shared/throttling/rate-limit.decorator';
+import { ApproveMcpConsentBody } from './dto/approve-mcp-consent.body';
 import {
   McpOAuthConsentDetails,
   McpOAuthRedirect,
@@ -62,7 +63,7 @@ export class McpOAuthController {
   @HttpCode(200)
   public async approve(
     @CurrentUserId() userId: string,
-    @Body() body: Record<string, unknown>,
+    @Body() body: ApproveMcpConsentBody,
   ): Promise<McpOAuthRedirect> {
     return this.mcpOAuthService.approveConsent(userId, body);
   }

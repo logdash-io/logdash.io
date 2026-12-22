@@ -13,22 +13,32 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Run tests
         uses: './.github/templates/test'
 
   deploy:
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    environment: production
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Build and push
+        id: build
         uses: './.github/templates/build-and-push'
         with:
           context: ./apps/backend
@@ -43,7 +53,8 @@ jobs:
           username: ${{ secrets.BACKEND_PROD_SSH_USER }}
           port: ${{ secrets.BACKEND_PROD_SSH_PORT }}
           ssh-private-key: ${{ secrets.BACKEND_PROD_SSH_KEY }}
-          image-name: ablaszkiewicz/logdash-backend-prod
+          ssh-host-key: ${{ vars.BACKEND_PROD_SSH_HOST_KEY }}
+          image: ${{ steps.build.outputs.image }}
           container-name: logdash-backend-prod
           mongo-url: ${{ secrets.BACKEND_PROD_MONGO_URL }}
           github-oauth-client-id: ${{ secrets.BACKEND_PROD_GITHUB_OAUTH_CLIENT_ID }}
@@ -88,3 +99,4 @@ jobs:
           username: ${{ secrets.BACKEND_PROD_SSH_USER }}
           port: ${{ secrets.BACKEND_PROD_SSH_PORT }}
           ssh-private-key: ${{ secrets.BACKEND_PROD_SSH_KEY }}
+          ssh-host-key: ${{ vars.BACKEND_PROD_SSH_HOST_KEY }}

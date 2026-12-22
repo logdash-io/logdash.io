@@ -496,7 +496,7 @@ curl -sS -o /dev/null -L --max-redirs 5 -m 10 \\
       { type: 'heading', text: 'The other kind of ping' },
       {
         type: 'paragraph',
-        text: 'Some tools use ping for the opposite direction: your cron job or worker calls the monitor, and silence means it died. Logdash has that as push monitors on the Pro plan. The worker sends POST https://api.logdash.io/ping/<monitorId>, no auth header, no body, and the monitor goes down on the first 15-second window without one. So it pings from a loop every few seconds. A nightly job that pings once would read as down all day, and Healthchecks.io or Cronitor fit that better.',
+        text: 'Some tools use ping for the opposite direction: your cron job or worker calls the monitor, and silence means it died. Logdash has that as push monitors on the Pro plan. The worker sends POST https://api.logdash.io/ping/<ping-key>, no auth header, no body, and the monitor goes down on the first 15-second window without one. So it pings from a loop every few seconds. A nightly job that pings once would read as down all day, and Healthchecks.io or Cronitor fit that better.',
       },
       { type: 'heading', text: 'When you really need ICMP ping' },
       {
@@ -2349,7 +2349,7 @@ console.log(convert('0 9 * * 1-5'));
         code: `import cron from 'node-cron';
 
 cron.schedule('*/10 * * * * *', async () => {
-  await fetch('https://api.logdash.io/ping/<monitorId>', { method: 'POST' });
+  await fetch('https://api.logdash.io/ping/<ping-key>', { method: 'POST' });
 });`,
       },
       {
@@ -2357,7 +2357,7 @@ cron.schedule('*/10 * * * * *', async () => {
         items: [
           {
             title: 'Create a push monitor',
-            text: 'On Pro, add a push monitor and copy its id. The ping URL is public: no auth header, no body.',
+            text: 'On Pro, add a push monitor and copy its ping URL into the snippet. The ping needs no auth header and no body.',
           },
           {
             title: 'Start the heartbeat',

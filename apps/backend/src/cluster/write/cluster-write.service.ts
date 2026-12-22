@@ -73,14 +73,6 @@ export class ClusterWriteService {
       updateQuery.name = dto.name;
     }
 
-    if (dto.roles) {
-      updateQuery.roles = dto.roles;
-    }
-
-    if (dto.creatorId) {
-      updateQuery.creatorId = dto.creatorId;
-    }
-
     if (dto.color) {
       updateQuery.color = dto.color;
     }
@@ -115,6 +107,33 @@ export class ClusterWriteService {
     });
 
     await this.model.deleteOne({ _id: new Types.ObjectId(id) });
+  }
+
+  public async transferOwnership(dto: {
+    clusterId: string;
+    fromUserId: string;
+    toUserId: string;
+  }): Promise<void> {
+    const { clusterId, fromUserId, toUserId } = dto;
+
+    void this.auditLog.create({
+      actor: Actor.System,
+      action: AuditLogEntityAction.Update,
+      relatedDomain: RelatedDomain.Cluster,
+      relatedEntityId: clusterId,
+      description: `Transferred ownership from user ${fromUserId} to user ${toUserId}`,
+    });
+
+    await this.model.updateOne(
+      { _id: new Types.ObjectId(clusterId) },
+      {
+        $set: { creatorId: toUserId, [`roles.${toUserId}`]: ClusterRole.Creator },
+        $unset: { [`roles.${fromUserId}`]: 1 },
+      },
+    );
+
+    await this.clusterReadCachedService.invalidateUserRole({ clusterId, userId: fromUserId });
+    await this.clusterReadCachedService.invalidateUserRole({ clusterId, userId: toUserId });
   }
 
   public async deleteRole(clusterId: string, userId: string, actorUserId?: string): Promise<void> {

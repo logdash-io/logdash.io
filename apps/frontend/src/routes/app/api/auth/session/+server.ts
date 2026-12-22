@@ -21,7 +21,7 @@ export const GET: RequestHandler = async ({ cookies }) => {
   const result = await readSessionUser(token);
 
   return match(result)
-    .with({ kind: 'ok' }, ({ user }) => sessionJson({ user, token }))
+    .with({ kind: 'ok' }, ({ user }) => sessionJson({ user }))
     .with({ kind: 'unauthorized' }, { kind: 'not-found' }, () => {
       clearAccessToken(cookies);
 

@@ -4,7 +4,6 @@ import { anonymousSessionService } from '../infrastructure/anonymous-session.ser
 import { sessionService } from '../infrastructure/session.service';
 
 export type AnonymousSession = {
-  token: string;
   clusterId: string;
   clusterName: string;
   anonymous: boolean;
@@ -26,8 +25,8 @@ export const ensureAnonymousSession = async (
     throw AnonymousStartError.fromStatus();
   }
 
-  if (session.user && session.token) {
-    const clusters = await anonymousSessionService.listClusters(session.token);
+  if (session.user) {
+    const clusters = await anonymousSessionService.listClusters();
     const cluster = clusters[0];
 
     if (!cluster) {
@@ -35,18 +34,16 @@ export const ensureAnonymousSession = async (
     }
 
     return {
-      token: session.token,
       clusterId: cluster.id,
       clusterName: cluster.name,
       anonymous: session.user.accountClaimStatus === 'anonymous',
     };
   }
 
-  const anonymousUser = await anonymousSessionService.createAnonymousUser(
-    await clusterName,
-  );
+  const { token, ...cluster } =
+    await anonymousSessionService.createAnonymousUser(await clusterName);
 
-  await sessionService.installSession(anonymousUser.token);
+  await sessionService.installSession(token);
 
-  return { ...anonymousUser, anonymous: true };
+  return { ...cluster, anonymous: true };
 };

@@ -76,10 +76,10 @@ export const logdash = new Logdash(process.env.LOGDASH_API_KEY, { app: 'api' });
           '**Analytics**, in the script snippet',
         ],
         [
-          'Monitor ID',
-          'The end of the heartbeat URL',
+          'Ping key',
+          'The end of the heartbeat endpoint',
           'Receives the pings of a [heartbeat monitor](/docs/monitoring/heartbeats).',
-          'The monitor page, **Heartbeat endpoint**',
+          '**Add monitor**, **Heartbeat endpoint**',
         ],
         [
           'Status page ID',

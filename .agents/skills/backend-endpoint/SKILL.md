@@ -74,9 +74,12 @@ Limits and feature flags per tier live in `src/shared/configs/`:
 
 ## Rate limits
 
-Throttling is opt-in per route, never global: log and metric ingest must stay unthrottled.
-Use a decorator from `src/shared/throttling/rate-limit.decorator.ts`, or add a named one there with a comment on who calls the route and why the budget fits.
-Apply it only to abuse-prone routes: account creation, token issuing, public creates.
+The global `RateLimitGuard` limits every route to `BackstopRateLimit`: per route handler, and per user when the request is authenticated, else per IP.
+A normal route needs nothing extra.
+
+- Abuse-prone routes (account creation, token issuing, public creates) get a lower budget with a decorator from `src/shared/throttling/rate-limit.decorator.ts`, or with a new named one there that has a comment on who calls the route and why the budget fits.
+- High-volume public routes get `@NoRateLimit()`: log, metric and web event ingest, machine callers such as webhooks and the health check, and public reads that one server or image proxy makes for many visitors.
+  Without it, the per-IP budget is a cap on the whole product.
 
 ## Side effects
 

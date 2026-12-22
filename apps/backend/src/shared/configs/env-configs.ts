@@ -96,7 +96,7 @@ interface EnvConfig {
   };
   swagger: {
     username: string;
-    password: string;
+    password?: string;
   };
   clickhouse: {
     host: string;
@@ -160,7 +160,9 @@ export const EnvConfigs: EnvConfigs = {
       successUrl: 'https://logdash.io/app/callbacks/payments/purchase-success',
       returnFromBillingUrl: 'https://logdash.io/app/domains',
       apiKeySecret: process.env.STRIPE_API_KEY_SECRET!,
-      signature: process.env.STRIPE_SIGNATURE!,
+      get signature(): string {
+        return requireEnv('STRIPE_SIGNATURE');
+      },
     },
     logging: {
       logCreationDurationWarnThreshold: 500,
@@ -212,7 +214,9 @@ export const EnvConfigs: EnvConfigs = {
       apiKey: process.env.RESEND_API_KEY!,
     },
     auth: {
-      jwtSecret: process.env.AUTH_JWT_SECRET!,
+      get jwtSecret(): string {
+        return requireEnv('AUTH_JWT_SECRET');
+      },
     },
     personalApiKey: {
       // Lazy: `envConfigs` is a single literal holding every environment's
@@ -223,7 +227,7 @@ export const EnvConfigs: EnvConfigs = {
     },
     swagger: {
       username: 'admin',
-      password: process.env.SWAGGER_PASSWORD!,
+      password: process.env.SWAGGER_PASSWORD,
     },
     clickhouse: {
       host: process.env.CLICKHOUSE_HOST!,
@@ -233,12 +237,16 @@ export const EnvConfigs: EnvConfigs = {
     },
     notificationChannels: {
       telegramUptimeBot: {
-        secret: process.env.TELEGRAM_UPTIME_BOT_SECRET!,
+        get secret(): string {
+          return requireEnv('TELEGRAM_UPTIME_BOT_SECRET');
+        },
         token: process.env.TELEGRAM_UPTIME_BOT_TOKEN!,
       },
     },
     admin: {
-      superSecretAdminKey: process.env.ADMIN_SUPER_SECRET_ADMIN_KEY!,
+      get superSecretAdminKey(): string {
+        return requireEnv('ADMIN_SUPER_SECRET_ADMIN_KEY');
+      },
     },
     internal: {
       telegram: {
@@ -341,7 +349,7 @@ export const EnvConfigs: EnvConfigs = {
     },
     swagger: {
       username: 'admin',
-      password: process.env.SWAGGER_PASSWORD!,
+      password: process.env.SWAGGER_PASSWORD,
     },
     clickhouse: {
       host: process.env.CLICKHOUSE_HOST!,

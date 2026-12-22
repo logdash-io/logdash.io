@@ -8,6 +8,7 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import { ApiTags } from '@nestjs/swagger';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Public } from '../auth/core/decorators/is-public';
+import { NoRateLimit } from '../shared/throttling/rate-limit.decorator';
 import { SuccessResponse } from '../shared/responses/success.response';
 
 @ApiTags('Health')
@@ -19,6 +20,7 @@ export class HealthController implements BeforeApplicationShutdown {
 
   @Get('/health')
   @Public()
+  @NoRateLimit()
   public getHealth(): SuccessResponse {
     if (this.draining) {
       throw new ServiceUnavailableException('Shutting down');

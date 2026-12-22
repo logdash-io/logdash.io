@@ -39,5 +39,7 @@ EXPOSE 3000
 # Set environment to production
 ENV NODE_ENV=production
 
+USER node
+
 # Start the application
 CMD ["node", "build"] 

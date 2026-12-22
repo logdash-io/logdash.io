@@ -4,7 +4,20 @@ import { CustomDomainRegistrationService } from '../../src/custom-domain/registr
 import { UserTier } from '../../src/user/core/enum/user-tier.enum';
 import { getEnvConfig } from '../../src/shared/configs/env-configs';
 import { WebhookHttpMethod } from '../../src/notification-channel/core/types/webhook-options.type';
+import { assertPublicUrl, UnsafeUrlError } from '../../src/shared/ssrf/safe-url';
+import { CUSTOM_DNS_LOGGER } from '../../src/shared/logdash/logdash-tokens';
+import { LogdashLogger } from '../../src/shared/logdash/aggregate-logger';
+import { waitFor } from '../utils/wait-for';
 import nock from 'nock';
+
+jest.mock('../../src/shared/ssrf/safe-url', () => ({
+  ...jest.requireActual<typeof import('../../src/shared/ssrf/safe-url')>(
+    '../../src/shared/ssrf/safe-url',
+  ),
+  assertPublicUrl: jest.fn(),
+}));
+
+const assertPublicUrlMock = assertPublicUrl as jest.MockedFunction<typeof assertPublicUrl>;
 
 /** Domains this suite verifies, and which the service therefore pings. */
 const PINGED_HOSTS = ['example.com', 'domain1.com', 'domain2.com'];
@@ -23,6 +36,12 @@ describe('CustomDomainRegistrationService', () => {
   beforeEach(async () => {
     await bootstrap.methods.beforeEach();
     bootstrap.utils.customDomainUtils.resetDnsMock();
+    assertPublicUrlMock.mockReset().mockImplementation((rawUrl: string) =>
+      Promise.resolve({
+        url: new URL(rawUrl),
+        addresses: [{ address: '93.184.215.14', family: 4 as const }],
+      }),
+    );
     // A verified domain is pinged over the network (fire and forget). Block just
     // those hosts - without it the suite issues real requests to example.com,
     // which is slow and leaks "cannot log after tests are done" into the
@@ -83,7 +102,61 @@ describe('CustomDomainRegistrationService', () => {
     expect(updatedDomain.status).toBe(CustomDomainStatus.Verified);
     expect(updatedDomain.attemptCount).toBe(1);
     expect(bootstrap.utils.customDomainUtils.getDnsCallCount('example.com')).toBe(1);
+    await waitFor(
+      () => Promise.resolve(messages.length),
+      (count) => count > 0,
+    );
     expect(messages.length).toBe(1);
+  });
+
+  it('does not ping a verified domain that resolves to a private address', async () => {
+    // given
+    const { token, cluster } = await bootstrap.utils.generalUtils.setupClaimed({
+      userTier: UserTier.Pro,
+    });
+
+    const publicDashboard = await bootstrap.utils.publicDashboardUtils.createPublicDashboard({
+      clusterId: cluster.id,
+      token,
+      name: 'test dashboard',
+    });
+
+    await bootstrap.utils.customDomainUtils.createCustomDomain({
+      token,
+      domain: 'example.com',
+      publicDashboardId: publicDashboard.id,
+    });
+
+    bootstrap.utils.customDomainUtils.configureDomainMock({
+      domain: 'example.com',
+      failCount: 0,
+      targetCname: getEnvConfig().customDomain.targetCname,
+    });
+
+    assertPublicUrlMock.mockRejectedValue(new UnsafeUrlError('resolves to private address'));
+    const warn = jest.spyOn(bootstrap.app.get<LogdashLogger>(CUSTOM_DNS_LOGGER), 'warn');
+    const ping = nock('https://example.com').get('/').reply(200);
+
+    // when
+    await registrationService.verifyDomains();
+    await waitFor(
+      () => Promise.resolve(warn.mock.calls.length + Number(ping.isDone())),
+      (count) => count > 0,
+    );
+
+    // then
+    const updatedDomain =
+      await bootstrap.utils.customDomainUtils.getCustomDomainByPublicDashboardId({
+        token,
+        publicDashboardId: publicDashboard.id,
+      });
+
+    expect(updatedDomain.status).toBe(CustomDomainStatus.Verified);
+    expect(ping.isDone()).toBe(false);
+    expect(warn).toHaveBeenCalledWith('Pinging domain failed', {
+      domain: 'example.com',
+      error: 'resolves to private address',
+    });
   });
 
   it('increments attempt count when DNS check fails', async () => {

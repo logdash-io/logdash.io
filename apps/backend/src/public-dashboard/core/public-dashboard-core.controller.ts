@@ -21,6 +21,7 @@ import { ClusterMemberGuard } from '../../cluster/guards/cluster-member/cluster-
 import { HttpMonitorReadService } from '../../http-monitor/read/http-monitor-read.service';
 import { CreatePublicDashboardBody } from './dto/create-public-dashboard.body';
 import { Public } from '../../auth/core/decorators/is-public';
+import { NoRateLimit } from '../../shared/throttling/rate-limit.decorator';
 import { PublicDashboardDataResponse } from './dto/public-dashboard-data.response';
 import { PublicDashboardCompositionService } from '../composition/public-dashboard-composition.service';
 import { PublicDashboardDataQuery } from './dto/public-dashboard-data.query';
@@ -167,6 +168,7 @@ export class PublicDashboardCoreController {
   }
 
   @Public()
+  @NoRateLimit()
   @Get('/public_dashboards/:publicDashboardId/public_data')
   @ApiResponse({ type: PublicDashboardDataResponse })
   public async readPublicDashboardPublicData(

@@ -2,6 +2,8 @@
   import { clustersState } from '$lib/domains/app/clusters/application/clusters.state.svelte.js';
   import { monitoringState } from '$lib/domains/app/projects/application/monitoring.state.svelte.js';
   import { MonitorMode } from '$lib/domains/app/projects/domain/monitoring/monitor-mode.js';
+  import type { Monitor } from '$lib/domains/app/projects/domain/monitoring/monitor.js';
+  import { pingUrl } from '$lib/domains/app/projects/domain/monitoring/ping-url.js';
   import MonitorUrlField from '$lib/domains/app/projects/ui/setup/MonitorUrlField.svelte';
   import CopyIcon from '$lib/domains/shared/icons/CopyIcon.svelte';
   import { exposedConfigState } from '$lib/domains/shared/exposed-config/application/exposed-config.state.svelte.js';
@@ -41,7 +43,7 @@
   let typedName = $state<string | null>(null);
   let isSubmitting = $state(false);
   let isCreatingPushMonitor = $state(false);
-  let pendingMonitorId = $state<string | undefined>();
+  let pendingMonitor = $state.raw<Monitor | undefined>();
 
   const canCreatePushMonitors = $derived(
     exposedConfigState.canCreatePushMonitors(
@@ -69,10 +71,10 @@
   const isFormValid = $derived(
     mode === MonitorMode.PULL
       ? urlValid && nameValid
-      : nameValid && Boolean(pendingMonitorId),
+      : nameValid && Boolean(pendingMonitor),
   );
   const pushEndpoint = $derived(
-    pendingMonitorId ? `${envConfig.apiBaseUrl}/ping/${pendingMonitorId}` : '',
+    pendingMonitor ? pingUrl(envConfig.apiBaseUrl, pendingMonitor) : '',
   );
 
   $effect(() => {
@@ -81,7 +83,7 @@
     }
 
     untrack(() => {
-      if (!pendingMonitorId && !isCreatingPushMonitor) {
+      if (!pendingMonitor && !isCreatingPushMonitor) {
         void createPushMonitor();
       }
     });
@@ -106,10 +108,11 @@
     isCreatingPushMonitor = true;
 
     try {
-      pendingMonitorId = await monitoringState.createMonitor(clusterId, {
+      const monitorId = await monitoringState.createMonitor(clusterId, {
         name: name.trim(),
         mode: MonitorMode.PUSH,
       });
+      pendingMonitor = monitoringState.getUnclaimedMonitor(monitorId);
     } catch (error) {
       onError(error);
     } finally {
@@ -138,7 +141,7 @@
   }
 
   async function finishPush(): Promise<string> {
-    const monitorId = pendingMonitorId!;
+    const monitorId = pendingMonitor!.id;
 
     if (monitoringState.getUnclaimedMonitor(monitorId)?.name !== name.trim()) {
       await monitoringState.updateMonitor(monitorId, { name: name.trim() });
@@ -222,7 +225,7 @@
         <span class="text-fg-muted text-xs">Heartbeat endpoint</span>
         <div class="flex items-center gap-2">
           <code
-            class="bg-surface-50-bg flex h-8 min-w-0 flex-1 items-center truncate rounded-lg px-2.5 font-mono text-sm edge"
+            class="ph-no-capture bg-surface-50-bg flex h-8 min-w-0 flex-1 items-center truncate rounded-lg px-2.5 font-mono text-sm edge"
           >
             {pushEndpoint}
           </code>

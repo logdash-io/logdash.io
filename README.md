@@ -153,11 +153,11 @@ Eight SDKs, one API key per service.
 The SDKs are convenience wrappers.
 The wire protocol is three HTTP endpoints on `https://api.logdash.io`, and nothing stops you from calling them directly.
 
-| Endpoint                 | What it does               | Auth                     |
-| ------------------------ | -------------------------- | ------------------------ |
-| `POST /logs`             | ship one log line          | `project-api-key` header |
-| `PUT /metrics`           | `set` or `mutate` a metric | `project-api-key` header |
-| `POST /ping/<monitorId>` | heartbeat a cron or worker | none, and no body        |
+| Endpoint                | What it does               | Auth                      |
+| ----------------------- | -------------------------- | ------------------------- |
+| `POST /logs`            | ship one log line          | `project-api-key` header  |
+| `PUT /metrics`          | `set` or `mutate` a metric | `project-api-key` header  |
+| `POST /ping/<ping-key>` | heartbeat a cron or worker | key in the URL, no header |
 
 ```bash
 curl -X POST "https://api.logdash.io/logs" \
@@ -167,7 +167,8 @@ curl -X POST "https://api.logdash.io/logs" \
        "createdAt": "2026-09-04T09:12:33.000Z", "sequenceNumber": 0}'
 ```
 
-The heartbeat endpoint is deliberately public and takes no body, so a cron job can be one line: `curl -fsS -X POST https://api.logdash.io/ping/<monitorId>`.
+The heartbeat endpoint takes no header and no body, so a cron job can be one line: `curl -fsS -X POST https://api.logdash.io/ping/<ping-key>`.
+Logdash shows this endpoint, with its ping key, when you create the monitor.
 
 ## How it fits together
 

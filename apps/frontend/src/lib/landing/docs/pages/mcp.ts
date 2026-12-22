@@ -51,12 +51,12 @@ bearer_token_env_var = "LOGDASH_PERSONAL_KEY"`,
     { type: 'heading', text: 'Sign in through the browser', level: 3 },
     {
       type: 'paragraph',
-      text: 'On first use, Claude Code opens a Logdash consent page that names the agent and what it asks for: **Read your analytics**, or **Read your analytics and manage your saved insights**, and **Read your logs**. Press **Approve** to connect, or **Decline**.',
+      text: 'On first use, Claude Code opens a Logdash consent page that names the agent and what it asks for: **Read your analytics**, or **Read your analytics and manage your saved insights**, and **Read your logs**. Keep **All domains**, or choose **Selected domains** and check the ones the agent may see. Then press **Approve** to connect, or **Decline**.',
     },
     {
       type: 'list',
       items: [
-        'The agent gets a key labelled `MCP (<client>)` in your [API keys](/docs/api-keys). It reaches every domain you are a member of.',
+        'The agent gets a key labelled `MCP (<client>)` in your [API keys](/docs/api-keys). It reaches every domain you are a member of, or only the ones you selected.',
         'The key expires after 30 days. Then you approve the agent again.',
         'To disconnect the agent, revoke its key in **API keys**.',
       ],

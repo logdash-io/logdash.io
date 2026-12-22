@@ -95,8 +95,8 @@ export const page: DocPage = {
         ['Services', 'Read', 'List the apps of a domain.'],
         [
           'Domains',
-          'Read',
-          'Read the overview of your domains and their ingest keys.',
+          'Read, Write',
+          '**Read** reads the overview of your domains. **Write** also reads their ingest keys.',
         ],
         [
           'Web analytics',
@@ -109,6 +109,10 @@ export const page: DocPage = {
     {
       type: 'paragraph',
       text: 'A request that needs a scope the key lacks answers `403` with a message such as `Missing scope logs:read`. Endpoints that no scope covers, such as billing and creating keys, answer `403` to every personal API key.',
+    },
+    {
+      type: 'paragraph',
+      text: 'The CLI command `logdash ingest-key` needs **Write** for **Domains**, and a CLI sign-in starts at **Read**. If the command answers `Missing scope clusters:write`, sign in from the CLI again and set **Domains** to **Write** before you press **Approve**.',
     },
     { type: 'heading', text: 'Access' },
     {

@@ -1,10 +1,7 @@
 import { clusterPulseState } from '$lib/domains/app/clusters/application/cluster-pulse.state.svelte.js';
 import { arrayToObject } from '$lib/domains/shared/utils/array-to-object';
 import { createLogger } from '$lib/domains/shared/logger';
-import { getCookieValue } from '$lib/domains/shared/utils/client-cookies.utils.js';
-import { ACCESS_TOKEN_COOKIE_NAME } from '$lib/domains/shared/utils/cookies.utils.js';
-import { envConfig } from '$lib/domains/shared/utils/env-config.js';
-import { EventSource } from 'eventsource';
+import { RoutePath } from '$lib/domains/shared/route-path.js';
 import type { Monitor } from '$lib/domains/app/projects/domain/monitoring/monitor';
 import type {
   HttpPing,
@@ -66,7 +63,7 @@ class MonitoringState {
     const saved = localStorage.getItem(MONITORING_TIME_RANGE_KEY);
 
     if (saved && (saved === '90h' || saved === '90d')) {
-      return saved as PingBucketPeriod;
+      return saved;
     }
     return '90d';
   }
@@ -481,17 +478,7 @@ class MonitoringState {
       this._unsubscribe?.();
 
       this.syncConnection = new EventSource(
-        `${envConfig.apiBaseUrl}/clusters/${clusterId}/http_pings/sse`,
-        {
-          fetch: (input, init) =>
-            fetch(input, {
-              ...init,
-              headers: {
-                ...init.headers,
-                Authorization: `Bearer ${getCookieValue(ACCESS_TOKEN_COOKIE_NAME, document.cookie)}`,
-              },
-            }),
-        },
+        `${RoutePath.BACKEND_PROXY}/clusters/${clusterId}/http_pings/sse`,
       );
 
       const onOpen = (event: Event): void => {

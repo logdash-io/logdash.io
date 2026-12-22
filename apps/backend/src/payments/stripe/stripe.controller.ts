@@ -11,6 +11,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { Public } from '../../auth/core/decorators/is-public';
+import { NoRateLimit } from '../../shared/throttling/rate-limit.decorator';
 import { StripeService } from './stripe.service';
 import { Request } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -37,6 +38,7 @@ export class StripeController {
   ) {}
 
   @Public()
+  @NoRateLimit()
   @Post('webhook')
   public async handleEvent(
     @Headers('stripe-signature') stripeSignature: string,

@@ -33,7 +33,7 @@ export class ApiKeyCoreController {
   @Get('clusters/:clusterId/ingest-key')
   @ApiResponse({ type: ClusterIngestKeySerialized })
   @UseGuards(ClusterMemberGuard)
-  @RequireScope(Resource.Clusters, Action.Read)
+  @RequireScope(Resource.Clusters, Action.Write)
   public async getClusterIngestKey(
     @Param('clusterId') clusterId: string,
   ): Promise<ClusterIngestKeySerialized> {

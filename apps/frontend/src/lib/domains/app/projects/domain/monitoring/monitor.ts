@@ -13,4 +13,5 @@ export type Monitor = {
   lastStatus: MonitorStatus;
   mode: MonitorMode;
   badgeKey: string;
+  pushKey?: string;
 };

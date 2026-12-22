@@ -105,7 +105,7 @@ In `test/utils/bootstrap.ts`, keep it in sync with `src/app.module.ts`:
 - Logs and metrics are queued in memory and flushed by those crons. `logUtils.createLog` and `metricUtils.recordMetric` flush before they return. After posting to `/logs` or `/metrics` yourself, call `bootstrap.app.get(LogQueueingService).processQueue()` or `MetricQueueingService.processQueue()`, and `MetricBufferService.flushBuffer()` for ClickHouse metrics.
 - Event listeners (`@OnEvent`) run after the request returns. Poll for the state they produce with `waitFor(read, isReady)` from `test/utils/wait-for.ts` (see `test/stripe/writes.spec.ts`).
 - Redis TTL windows: expire them with `removeKeysWhichWouldExpireInNextXSeconds` instead of waiting them out.
-- Rate limit counters reset in `clearDatabase`. Throttled routes can be tested for their 429.
+- The global rate limit also runs in tests, and its counters reset in `clearDatabase`. Test the 429 of routes that have their own budget. `test/shared/throttling/` covers the default budget.
 
 ## What to cover per endpoint
 

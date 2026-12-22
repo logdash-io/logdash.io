@@ -14,6 +14,7 @@ import {
   MessageEvent,
 } from '@nestjs/common';
 import { Public } from '../../auth/core/decorators/is-public';
+import { NoRateLimit } from '../../shared/throttling/rate-limit.decorator';
 import { ApiBearerAuth, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { MetricReadService } from '../read/metric-read.service';
 import { ClusterMetric, MetricSerialized, SimpleMetric } from './entities/metric.normalized';
@@ -67,6 +68,7 @@ export class MetricCoreController {
   ) {}
 
   @Public()
+  @NoRateLimit()
   @Put('metrics')
   @ApiSecurity('project-api-key')
   @ApiResponse({ type: SuccessResponse })

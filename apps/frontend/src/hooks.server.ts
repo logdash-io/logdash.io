@@ -3,6 +3,10 @@ import {
   bffLogger,
   flushBffLogger,
 } from '$lib/domains/shared/bff-logger.server';
+import {
+  is_read_request,
+  is_same_origin_request,
+} from '$lib/domains/shared/utils/same-site-request.util';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
 
@@ -10,7 +14,10 @@ const SECURITY_HEADERS = {
   'Content-Security-Policy': "frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Strict-Transport-Security': 'max-age=31536000',
+  'Permissions-Policy': 'camera=(), geolocation=(), microphone=()',
 };
+const OAUTH_CONSENT_ROUTE = '/app/authorize-mcp';
 
 export const init: ServerInit = assertLogdashApiKey;
 
@@ -36,6 +43,14 @@ const flushLogs: Handle = async ({ event, resolve }) => {
 
 const routeRequest: Handle = async ({ event, resolve }) => {
   const { pathname } = event.url;
+
+  if (
+    pathname.startsWith('/app/') &&
+    !is_read_request(event.request) &&
+    !is_same_origin_request(event.request)
+  ) {
+    return new Response(null, { status: 403 });
+  }
 
   if (pathname === '/app' || pathname === '/app/') {
     return new Response(null, {
@@ -66,7 +81,20 @@ const routeRequest: Handle = async ({ event, resolve }) => {
     }
   }
 
+  if (event.route.id === OAUTH_CONSENT_ROUTE) {
+    allowFormRedirectToOAuthClient(response.headers);
+  }
+
   return response;
+};
+
+const allowFormRedirectToOAuthClient = (headers: Headers): void => {
+  const csp = headers.get('Content-Security-Policy') ?? '';
+
+  headers.set(
+    'Content-Security-Policy',
+    csp.replace("form-action 'self'", "form-action 'self' https: http:"),
+  );
 };
 
 export const handle = sequence(flushLogs, routeRequest);

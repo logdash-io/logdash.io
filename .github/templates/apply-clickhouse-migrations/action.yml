@@ -17,23 +17,23 @@ runs:
   using: 'composite'
   steps:
     - name: Setup Node.js
-      uses: actions/setup-node@v5
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
       with:
         node-version: 22.x
-        # No dependency install happens here, so skip the automatic pnpm cache
-        # that setup-node would otherwise derive from the root packageManager field.
-        package-manager-cache: false
+        cache: npm
+        cache-dependency-path: apps/backend/package-lock.json
 
-    - name: Install clickhouse-migrations globally
-      run: npm install -g clickhouse-migrations
+    - name: Install dependencies
+      run: npm ci --ignore-scripts
+      working-directory: apps/backend
       shell: bash
 
     - name: Run ClickHouse migrations
-      run: |
-        npx clickhouse-migrations migrate \
-          --host="${{ inputs.host }}" \
-          --user="${{ inputs.user }}" \
-          --password="${{ inputs.password }}" \
-          --db="${{ inputs.db }}" \
-          --migrations-home="${{ inputs.migrations-home }}"
+      env:
+        CH_MIGRATIONS_HOST: ${{ inputs.host }}
+        CH_MIGRATIONS_USER: ${{ inputs.user }}
+        CH_MIGRATIONS_PASSWORD: ${{ inputs.password }}
+        CH_MIGRATIONS_DB: ${{ inputs.db }}
+        CH_MIGRATIONS_HOME: ${{ inputs.migrations-home }}
+      run: ./apps/backend/node_modules/.bin/clickhouse-migrations migrate
       shell: bash

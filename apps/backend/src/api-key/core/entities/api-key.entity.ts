@@ -6,7 +6,13 @@ export class ApiKeyEntity {
   _id: Types.ObjectId;
 
   @Prop()
-  value: string;
+  value?: string;
+
+  @Prop()
+  valueHash?: string;
+
+  @Prop()
+  encryptedValue?: string;
 
   @Prop()
   projectId?: string;
@@ -22,4 +28,8 @@ export const ApiKeySchema = SchemaFactory.createForClass(ApiKeyEntity);
 ApiKeySchema.index(
   { clusterId: 1 },
   { unique: true, partialFilterExpression: { clusterId: { $exists: true } } },
+);
+ApiKeySchema.index(
+  { valueHash: 1 },
+  { unique: true, partialFilterExpression: { valueHash: { $exists: true } } },
 );

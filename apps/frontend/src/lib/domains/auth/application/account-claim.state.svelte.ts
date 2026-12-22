@@ -1,3 +1,4 @@
+import { clearStoredPreview } from '$lib/domains/anonymous/infrastructure/preview-storage';
 import { sessionService } from '$lib/domains/anonymous/infrastructure/session.service';
 import {
   startOAuthPopup,
@@ -114,6 +115,7 @@ class AccountClaimState {
 
   private async _signedIn(): Promise<void> {
     this._step = { kind: 'busy', label: 'Saving your dashboard' };
+    clearStoredPreview();
 
     try {
       const { user } = await sessionService.probeSession();
@@ -141,6 +143,7 @@ class AccountClaimState {
         flow: 'claim',
         next_url: this._nextUrl,
       });
+      clearStoredPreview();
     } catch (error) {
       logger.error('Failed to start the sign in redirect', error);
       toast.error(claimFailureMessage('login-failed'), ERROR_TOAST_MS);

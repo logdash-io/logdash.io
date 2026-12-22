@@ -4,19 +4,23 @@ import { Model } from 'mongoose';
 import { ApiKeyEntity } from '../core/entities/api-key.entity';
 import { ApiKeyNormalized } from '../core/entities/api-key.interface';
 import { ApiKeySerializer } from '../core/entities/api-key.serializer';
+import { hashIngestKeyValue } from '../core/ingest-key.encryption';
 
 @Injectable()
 export class ApiKeyReadService {
   constructor(@InjectModel(ApiKeyEntity.name) private apiKeyModel: Model<ApiKeyEntity>) {}
 
   public async readApiKeyByValue(value: string): Promise<ApiKeyNormalized | null> {
-    const apiKey = await this.apiKeyModel.findOne({ value }).lean<ApiKeyEntity>().exec();
+    const apiKey = await this.apiKeyModel
+      .findOne({ $or: [{ valueHash: hashIngestKeyValue(value) }, { value }] })
+      .lean<ApiKeyEntity>()
+      .exec();
 
     if (!apiKey) {
       return null;
     }
 
-    return ApiKeySerializer.normalize(apiKey);
+    return ApiKeySerializer.normalize(apiKey, value);
   }
 
   public async readApiKeysByProjectId(projectId: string): Promise<ApiKeyNormalized[]> {
