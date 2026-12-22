@@ -4,6 +4,7 @@ import { RedisService } from '../../src/shared/redis/redis.service';
 import { Action } from '../../src/personal-api-key/core/enums/action.enum';
 import { Resource } from '../../src/personal-api-key/core/enums/resource.enum';
 import { ALL_ACCESS } from '../../src/personal-api-key/core/scope-presets';
+import { ScopeEntry } from '../../src/personal-api-key/core/types/scope-entry.type';
 import { Types } from 'mongoose';
 import { ClusterRole } from '../../src/cluster/core/enums/cluster-role.enum';
 import {
@@ -325,6 +326,33 @@ describe('CLI authorization (device-authorization flow)', () => {
       }
       // CLI default is read-only: account is NOT present
       expect(resources).not.toContain(Resource.Account);
+    });
+
+    it('reads the ingest key only when the user picks clusters:write', async () => {
+      // given
+      const { token, cluster } = await bootstrap.utils.generalUtils.setupAnonymous();
+      const login = async (scopes?: ScopeEntry[]): Promise<string> => {
+        const { deviceCode, userCode } = await start();
+        await approve(token, { userCode, scopes });
+
+        return ((await poll(deviceCode)).body as ApprovedPollResult).value;
+      };
+      const defaultKey = await login();
+      const writeKey = await login([{ resource: Resource.Clusters, action: Action.Write }]);
+
+      // when
+      const [withDefault, withWrite] = await Promise.all(
+        [defaultKey, writeKey].map((key) =>
+          request(server())
+            .get(`/clusters/${cluster.id}/ingest-key`)
+            .set('Authorization', `Bearer ${key}`),
+        ),
+      );
+
+      // then
+      expect(withDefault.status).toBe(403);
+      expect(withDefault.body).toMatchObject({ message: 'Missing scope clusters:write' });
+      expect(withWrite.status).toBe(200);
     });
 
     it('uses custom scopes/access when supplied, and those are enforced', async () => {

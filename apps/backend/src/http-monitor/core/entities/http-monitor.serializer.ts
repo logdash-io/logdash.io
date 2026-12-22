@@ -13,6 +13,7 @@ export class HttpMonitorSerializer {
       notificationChannelsIds: entity.notificationChannelsIds,
       mode: entity.mode,
       badgeKey: entity.badgeKey,
+      pushKey: entity.pushKey,
       claimed: entity.claimed,
       createdAt: entity.createdAt,
     };
@@ -35,6 +36,7 @@ export class HttpMonitorSerializer {
       notificationChannelsIds: normalized.notificationChannelsIds,
       mode: normalized.mode,
       badgeKey: normalized.badgeKey,
+      pushKey: normalized.pushKey,
       lastStatus: status.status,
       lastStatusCode: +status.statusCode,
     };
@@ -42,8 +44,13 @@ export class HttpMonitorSerializer {
 
   public static serializeMany(
     normalized: HttpMonitorNormalized[],
-    params: { statuses: Record<string, HttpMonitorStatusDto> },
+    params: { statuses: Record<string, HttpMonitorStatusDto>; withPushKey: boolean },
   ): HttpMonitorSerialized[] {
-    return normalized.map((entity) => this.serialize(entity, params.statuses[entity.id]));
+    return normalized.map((entity) =>
+      this.serialize(
+        params.withPushKey ? entity : { ...entity, pushKey: undefined },
+        params.statuses[entity.id],
+      ),
+    );
   }
 }

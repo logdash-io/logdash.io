@@ -33,19 +33,17 @@ export class HttpPingPushService {
     return `http-ping-push:${httpMonitorId}`;
   }
 
-  public async record(httpMonitorId: string): Promise<void> {
-    const key = this.getPushRecordKey(httpMonitorId);
-    const existingRecord = await this.redisService.get(key);
+  public async record(pushKeyOrLegacyId: string): Promise<void> {
+    const monitor = await this.httpMonitorReadService.readPushMonitor(pushKeyOrLegacyId);
 
-    if (existingRecord) {
-      return;
+    if (!monitor) {
+      throw new NotFoundException('Push monitor not found');
     }
 
-    // The route is public, so only a real push monitor may create a key. A
-    // malformed id fails here too, as a 400 from CastErrorFilter.
-    const monitor = await this.httpMonitorReadService.readById(httpMonitorId);
-    if (monitor?.mode !== HttpMonitorMode.Push) {
-      throw new NotFoundException('Push monitor not found');
+    const key = this.getPushRecordKey(monitor.id);
+
+    if (await this.redisService.exists(key)) {
+      return;
     }
 
     await this.redisService.set(key, Date.now().toString(), PUSH_RECORD_TTL_SECONDS);

@@ -6,30 +6,24 @@ set -euo pipefail
 # Keep this in sync with decrypt-backup.sh (PBKDF2_ITERATIONS).
 PBKDF2_ITERATIONS=600000
 
-if [ $# -ne 3 ]; then
-    echo "Usage: $0 <input_file> <output_file> <encryption_key>"
-    echo "Example: $0 backup.tar.gz backup.tar.gz.enc \$ENCRYPTION_KEY"
+if [ $# -ne 2 ]; then
+    echo "Usage: ENCRYPTION_KEY=... $0 <input_file> <output_file>"
     exit 1
 fi
 
 INPUT_FILE="$1"
 OUTPUT_FILE="$2"
-ENCRYPTION_KEY="$3"
 
 if [ ! -f "$INPUT_FILE" ]; then
     echo "❌ Input file '$INPUT_FILE' not found"
     exit 1
 fi
 
-if [ -z "$ENCRYPTION_KEY" ]; then
-    echo "❌ Encryption key is empty"
+if [ -z "${ENCRYPTION_KEY:-}" ]; then
+    echo "❌ The ENCRYPTION_KEY environment variable is empty"
     exit 1
 fi
-
-if ! openssl kdf -help >/dev/null 2>&1; then
-    echo "❌ 'openssl kdf' is not available (OpenSSL 3.0+ required for PBKDF2 key derivation)"
-    exit 1
-fi
+export ENCRYPTION_KEY
 
 echo "🔐 Encrypting backup file..."
 echo "📁 Input: $INPUT_FILE"
@@ -48,15 +42,12 @@ echo "🔑 Generated IV: ${IV:0:8}..."
 
 # Derive 64 bytes of key material with PBKDF2-HMAC-SHA256 ($PBKDF2_ITERATIONS iterations).
 # First 32 bytes -> AES-256 key, last 32 bytes -> HMAC-SHA256 key.
-# This replaces the previous single-pass SHA-256 derivation, which was trivially
-# brute-forceable offline because it was not a KDF (no work factor).
-KEY_MATERIAL=$(openssl kdf \
-    -keylen 64 \
-    -kdfopt "digest:SHA256" \
-    -kdfopt "pass:$ENCRYPTION_KEY" \
-    -kdfopt "hexsalt:$SALT" \
-    -kdfopt "iter:$PBKDF2_ITERATIONS" \
-    -binary PBKDF2 | xxd -p -c 128)
+# 'openssl kdf' only takes the passphrase as an argument, which other processes can see.
+KEY_MATERIAL=$(python3 -I -c '
+import hashlib, os, sys
+salt, iterations = bytes.fromhex(sys.argv[1]), int(sys.argv[2])
+print(hashlib.pbkdf2_hmac("sha256", os.environb[b"ENCRYPTION_KEY"], salt, iterations, 64).hex())
+' "$SALT" "$PBKDF2_ITERATIONS")
 
 if [ "${#KEY_MATERIAL}" -ne 128 ]; then
     echo "❌ Key derivation failed (expected 64 bytes of key material)"

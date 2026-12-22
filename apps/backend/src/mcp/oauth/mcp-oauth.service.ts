@@ -10,7 +10,11 @@ import { getEnvConfig } from '../../shared/configs/env-configs';
 import { PersonalApiKeyWriteService } from '../../personal-api-key/write/personal-api-key-write.service';
 import { ACTION_RANK, Action } from '../../personal-api-key/core/enums/action.enum';
 import { Resource } from '../../personal-api-key/core/enums/resource.enum';
+import { AccessRestriction } from '../../personal-api-key/core/types/access-restriction.type';
 import { ScopeEntry } from '../../personal-api-key/core/types/scope-entry.type';
+import { ClusterReadService } from '../../cluster/read/cluster-read.service';
+import { ProjectReadService } from '../../project/read/project-read.service';
+import { ApproveMcpConsentBody } from './dto/approve-mcp-consent.body';
 import { McpOAuthStoreService } from './mcp-oauth-store.service';
 import {
   MCP_OAUTH_AUTHORIZE_PATH,
@@ -23,8 +27,8 @@ import {
 } from './mcp-oauth.types';
 
 const CLIENT_NAME_MAX_LENGTH = 200;
-const REDIRECT_URI_MAX_LENGTH = 2048;
-const REDIRECT_URI_MAX_COUNT = 10;
+const REDIRECT_URI_MAX_LENGTH = 512;
+const REDIRECT_URI_MAX_COUNT = 6;
 const STATE_MAX_LENGTH = 2048;
 const DEFAULT_SCOPE = 'webAnalytics:read';
 const PKCE_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43,128}$/;
@@ -90,6 +94,8 @@ export class McpOAuthService {
   constructor(
     private readonly store: McpOAuthStoreService,
     private readonly personalApiKeyWriteService: PersonalApiKeyWriteService,
+    private readonly clusterReadService: ClusterReadService,
+    private readonly projectReadService: ProjectReadService,
   ) {}
 
   public protectedResourceMetadata(): Record<string, unknown> {
@@ -216,12 +222,15 @@ export class McpOAuthService {
 
   public async approveConsent(
     userId: string,
-    body: Record<string, unknown>,
+    body: ApproveMcpConsentBody,
   ): Promise<McpOAuthRedirect> {
-    const consentId = requiredString(body, 'consentId', 200);
+    const { consentId } = body;
+    const access = body.access ?? { kind: 'all' };
     const pending = await this.resolveConsent(userId, consentId);
 
+    await this.assertMemberOf(userId, access);
     await this.store.deleteConsent(consentId);
+    await this.store.keepApprovedClient(pending.clientId);
 
     const code = randomToken(32);
     const record: McpOAuthCode = {
@@ -232,6 +241,7 @@ export class McpOAuthService {
       codeChallenge: pending.codeChallenge,
       scopes: pending.scopes,
       scope: pending.scope,
+      access,
       createdAt: Date.now(),
     };
 
@@ -291,7 +301,7 @@ export class McpOAuthService {
       userId: record.userId,
       label: `MCP (${record.clientName})`,
       scopes: record.scopes,
-      access: { kind: 'all' },
+      access: record.access,
       expiresAt,
     });
 
@@ -301,6 +311,23 @@ export class McpOAuthService {
       expires_in: MCP_OAUTH_KEY_TTL_DAYS * 24 * 60 * 60,
       scope: record.scope,
     };
+  }
+
+  private async assertMemberOf(userId: string, access: AccessRestriction): Promise<void> {
+    if (access.kind === 'all') {
+      return;
+    }
+
+    const clusters = await this.clusterReadService.readWhereUserHasAnyRole(userId);
+    const clusterIds = clusters.map(({ id }) => id);
+    const reachableIds =
+      access.kind === 'clusters'
+        ? clusterIds
+        : (await this.projectReadService.readByClusterIds(clusterIds)).map(({ id }) => id);
+
+    if (!access.ids.every((id) => reachableIds.includes(id))) {
+      throw new ForbiddenException('You are not a member of every chosen domain or service');
+    }
   }
 
   private async resolveConsent(userId: string, consentId: string): Promise<McpOAuthPendingConsent> {
@@ -346,7 +373,10 @@ export class McpOAuthService {
 
   private parseRedirectUris(value: unknown): string[] {
     if (!Array.isArray(value) || value.length === 0 || value.length > REDIRECT_URI_MAX_COUNT) {
-      throw this.oauthError('invalid_redirect_uri', 'redirect_uris must hold 1 to 10 entries');
+      throw this.oauthError(
+        'invalid_redirect_uri',
+        `redirect_uris must hold 1 to ${REDIRECT_URI_MAX_COUNT} entries`,
+      );
     }
 
     return value.map((entry) => {

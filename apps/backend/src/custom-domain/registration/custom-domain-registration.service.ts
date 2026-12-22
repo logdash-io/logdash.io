@@ -12,6 +12,7 @@ import { LogdashLogger } from '../../shared/logdash/aggregate-logger';
 import { CUSTOM_DNS_LOGGER } from '../../shared/logdash/logdash-tokens';
 import { errorMessage } from '../../shared/utils/error-message';
 import { RedisService } from '../../shared/redis/redis.service';
+import { safeHttpRequest } from '../../shared/ssrf/safe-http-request';
 
 const MAX_ATTEMPTS = 60;
 
@@ -123,7 +124,7 @@ export class CustomDomainRegistrationService {
 
   private async pingDomain(domain: string): Promise<void> {
     try {
-      await fetch(`https://${domain}`);
+      await safeHttpRequest({ url: `https://${domain}`, validateStatus: null });
     } catch (error) {
       this.logger.warn('Pinging domain failed', {
         domain,

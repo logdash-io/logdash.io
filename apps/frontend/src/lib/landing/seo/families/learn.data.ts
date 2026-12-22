@@ -696,7 +696,7 @@ onLCP(send);`,
       {
         type: 'list',
         items: [
-          'The monitor gives you a unique URL. In Logdash it is a POST to api.logdash.io/ping/ followed by the monitor id, public, with no auth header and no body.',
+          'The monitor gives you a unique URL. In Logdash it is a POST to api.logdash.io/ping/ followed by the ping key of the monitor, public, with no auth header and no body.',
           'Your process calls that URL each time it completes a pass of real work.',
           'The monitor keeps a window. A call inside the window means alive. An empty window means down, and the alert fires on that change.',
           'When the calls come back, the monitor flips to up and tells you that too.',
@@ -719,7 +719,7 @@ onLCP(send);`,
 # worker.sh - one pass of real work, then one heartbeat, forever.
 set -euo pipefail
 
-PING_URL="https://api.logdash.io/ping/\${LOGDASH_MONITOR_ID}"
+PING_URL="https://api.logdash.io/ping/\${LOGDASH_PING_KEY}"
 
 while true; do
   /srv/app/bin/process-queue   # a failed pass ends the loop, so the pings stop
@@ -787,11 +787,11 @@ done`,
         items: [
           {
             title: 'Create a push monitor',
-            text: 'Push monitors are on the Pro plan. Open the Uptime page of your domain in Logdash, add a monitor, choose "You send heartbeats", and copy the id from the heartbeat endpoint.',
+            text: 'Push monitors are on the Pro plan. Open the Uptime page of your domain in Logdash, add a monitor, choose "You send heartbeats", and copy the ping key, the last part of the heartbeat endpoint.',
           },
           {
             title: 'Ping after the work',
-            text: 'Export LOGDASH_MONITOR_ID, start the worker above, and the monitor goes green within one 15-second window.',
+            text: 'Export LOGDASH_PING_KEY, start the worker above, and the monitor goes green within one 15-second window.',
           },
           {
             title: 'Kill the worker',

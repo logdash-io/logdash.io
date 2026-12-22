@@ -30,7 +30,7 @@ export const page: DocPage = {
         },
         {
           title: 'Copy the endpoint',
-          text: 'Logdash shows the **Heartbeat endpoint** of the new monitor. Copy it with the copy button next to it. It looks like `https://api.logdash.io/ping/<monitor-id>`.',
+          text: 'Logdash shows the **Heartbeat endpoint** of the new monitor. Copy it with the copy button next to it. It looks like `https://api.logdash.io/ping/<ping-key>`. The ping key is not the ID of the monitor, so copy the endpoint now: the monitor page does not show it.',
         },
         {
           title: 'Name it and save',
@@ -41,7 +41,7 @@ export const page: DocPage = {
     { type: 'heading', text: 'Send heartbeats' },
     {
       type: 'paragraph',
-      text: 'Send a `POST` to the endpoint after each pass of real work. The request needs no key, headers or body.',
+      text: 'Send a `POST` to the endpoint after each pass of real work. The request needs no headers or body.',
     },
     {
       type: 'code-group',
@@ -50,7 +50,7 @@ export const page: DocPage = {
           title: 'curl',
           icon: CurlIcon,
           language: 'bash',
-          code: `PING_URL="https://api.logdash.io/ping/$LOGDASH_MONITOR_ID"
+          code: `PING_URL="https://api.logdash.io/ping/$LOGDASH_PING_KEY"
 
 while true; do
   ./process-queue
@@ -62,7 +62,7 @@ done`,
           title: 'Node.js',
           icon: NodeJSIcon,
           language: 'typescript',
-          code: `const pingUrl = \`https://api.logdash.io/ping/\${process.env.LOGDASH_MONITOR_ID}\`;
+          code: `const pingUrl = \`https://api.logdash.io/ping/\${process.env.LOGDASH_PING_KEY}\`;
 
 while (true) {
   await processQueue();
@@ -78,7 +78,7 @@ while (true) {
 import time
 import urllib.request
 
-ping_url = f"https://api.logdash.io/ping/{os.environ['LOGDASH_MONITOR_ID']}"
+ping_url = f"https://api.logdash.io/ping/{os.environ['LOGDASH_PING_KEY']}"
 
 while True:
     process_queue()
@@ -114,10 +114,9 @@ while True:
       headers: ['Status', 'Meaning'],
       rows: [
         ['`201`', 'The ping counts for the current window.'],
-        ['`400`', 'The monitor ID is malformed.'],
         [
           '`404`',
-          '"Push monitor not found". No heartbeat monitor has this ID.',
+          '"Push monitor not found". No heartbeat monitor has this ping key.',
         ],
         [
           '`429`',

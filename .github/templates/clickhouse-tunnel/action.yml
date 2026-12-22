@@ -12,6 +12,8 @@ inputs:
     required: true
   ssh-private-key:
     required: true
+  ssh-host-key:
+    required: true
   clickhouse-host:
     required: true
   ports:
@@ -21,19 +23,20 @@ inputs:
 runs:
   using: 'composite'
   steps:
+    - name: Set up SSH
+      uses: './.github/templates/ssh-setup'
+      with:
+        host: ${{ inputs.ssh-host }}
+        username: ${{ inputs.ssh-user }}
+        port: ${{ inputs.ssh-port }}
+        ssh-private-key: ${{ inputs.ssh-private-key }}
+        ssh-host-key: ${{ inputs.ssh-host-key }}
+
     - name: Open tunnel
       env:
-        SSH_HOST: ${{ inputs.ssh-host }}
-        SSH_PORT: ${{ inputs.ssh-port }}
-        SSH_USER: ${{ inputs.ssh-user }}
-        SSH_KEY: ${{ inputs.ssh-private-key }}
         CLICKHOUSE_HOST: ${{ inputs.clickhouse-host }}
         PORTS: ${{ inputs.ports }}
       run: |
-        mkdir -p ~/.ssh
-        install -m 600 /dev/null ~/.ssh/clickhouse_tunnel_key
-        printf '%s\n' "$SSH_KEY" > ~/.ssh/clickhouse_tunnel_key
-
         CLICKHOUSE_HOST="${CLICKHOUSE_HOST#http://}"
         CLICKHOUSE_HOST="${CLICKHOUSE_HOST#https://}"
 
@@ -42,13 +45,11 @@ runs:
           FORWARDS+=(-L "127.0.0.1:${PORT}:${CLICKHOUSE_HOST}:${PORT}")
         done
 
-        # ponytail: trusts the host key on first use, like appleboy/ssh-action in the deploy. Pin it with a known_hosts secret to stop a MITM on the runner's network path.
-        ssh -f -N \
-          -o ExitOnForwardFailure=yes \
-          -o StrictHostKeyChecking=accept-new \
-          -o ServerAliveInterval=30 \
-          -i ~/.ssh/clickhouse_tunnel_key \
-          -p "$SSH_PORT" \
-          "${FORWARDS[@]}" \
-          "${SSH_USER}@${SSH_HOST}"
+        ssh -F "$RUNNER_TEMP/ssh/config" -f -N -o ExitOnForwardFailure=yes "${FORWARDS[@]}" prod
+      shell: bash
+
+    # The open tunnel does not need the key file any more.
+    - name: Remove SSH key
+      if: always()
+      run: rm -rf "$RUNNER_TEMP/ssh"
       shell: bash

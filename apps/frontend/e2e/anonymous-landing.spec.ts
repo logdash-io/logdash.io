@@ -5,7 +5,11 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
+import { createHash, randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 
+const API_URL = process.env.PLAYWRIGHT_API_URL ?? 'http://localhost:3000';
 const ACCESS_TOKEN_COOKIE = 'logdash_access_token_v0';
 const PREVIEW_STORAGE_KEY = 'logdash_anonymous_preview_v0';
 const UPTIME_PATH = /\/app\/domains\/[^/]+\/uptime\/[^/?]+/;
@@ -127,6 +131,74 @@ async function expectClaimCard(page: Page, host: string): Promise<void> {
   ).toBeVisible();
 }
 
+type McpClient = {
+  consentPath: string;
+  redirectUri: string;
+  redeem: (redirectedTo: string) => Promise<string>;
+  stop: () => void;
+};
+
+async function startMcpClient(page: Page): Promise<McpClient> {
+  const server = createServer((_, response) => response.end('received'));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+  const { port } = server.address() as AddressInfo;
+  const redirectUri = `http://127.0.0.1:${port}/callback`;
+  const verifier = randomBytes(32).toString('base64url');
+  const registered = await page.request.post(`${API_URL}/oauth/register`, {
+    data: {
+      client_name: 'Test agent',
+      redirect_uris: [redirectUri],
+      grant_types: ['authorization_code'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    },
+  });
+  const { client_id: clientId } = (await registered.json()) as {
+    client_id: string;
+  };
+  const query = new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+    state: 'state',
+    scope: 'webAnalytics:read',
+  });
+
+  return {
+    consentPath: `/app/authorize-mcp?${query}`,
+    redirectUri,
+    redeem: async (redirectedTo) => {
+      const token = await page.request.post(`${API_URL}/oauth/token`, {
+        data: {
+          grant_type: 'authorization_code',
+          client_id: clientId,
+          code: new URL(redirectedTo).searchParams.get('code'),
+          redirect_uri: redirectUri,
+          code_verifier: verifier,
+        },
+      });
+
+      return ((await token.json()) as { access_token: string }).access_token;
+    },
+    stop: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+async function readKeyAccess(page: Page, key: string): Promise<unknown> {
+  const response = await page.request.get(
+    `${API_URL}/personal-api-keys/whoami`,
+    { headers: { Authorization: `Bearer ${key}` } },
+  );
+
+  return ((await response.json()) as { access: unknown }).access;
+}
+
 test.describe('anonymous landing flow', () => {
   test.describe.configure({ mode: 'serial' });
 
@@ -197,10 +269,12 @@ test.describe('anonymous landing flow', () => {
 
     expect(token, `${ACCESS_TOKEN_COOKIE} cookie is missing`).toBeTruthy();
     expect(token!.path).toBe('/app');
+    expect(token!.httpOnly).toBe(true);
 
     const stored = await readStoredPreview(page);
 
     expect(stored?.url).toBe('https://example.com');
+    expect(stored).not.toHaveProperty('token');
   });
 
   test('check 2b: Esc closes the claim card, then returns to the site, and Open full screen brings the dashboard back', async () => {
@@ -329,7 +403,7 @@ test.describe('anonymous landing flow', () => {
       route.fulfill({ json: { url: '/app/auth/popup?status=ok' } }),
     );
     await page.route('**/app/api/auth/session', (route) =>
-      route.fulfill({ json: { user: CLAIMED_USER, token: 'claimed' } }),
+      route.fulfill({ json: { user: CLAIMED_USER } }),
     );
     await page.route('**/app/api/onboarding/**', (route) =>
       route.fulfill({
@@ -403,7 +477,7 @@ test.describe('anonymous landing flow', () => {
       route.fulfill({ json: { url: '/app/auth/popup?status=ok' } }),
     );
     await page.route('**/app/api/auth/session', (route) =>
-      route.fulfill({ json: { user: CLAIMED_USER, token: 'claimed' } }),
+      route.fulfill({ json: { user: CLAIMED_USER } }),
     );
     await page.route('**/app/api/onboarding/**', (route) =>
       route.fulfill({
@@ -460,6 +534,137 @@ test.describe('anonymous landing flow', () => {
     await expect(setup).toBeHidden();
     await page.reload();
     await expect(setup).toBeHidden();
+  });
+
+  test('check 18: a new push monitor shows the ping URL with its push key', async () => {
+    const clusterId = dashboardPath.split('/')[3];
+
+    await page.route(
+      `**/app/domains/${clusterId}/uptime/new`,
+      async (route) => {
+        const response = await route.fetch();
+        const html = await response.text();
+
+        await route.fulfill({
+          response,
+          body: html.replaceAll('tier:"free"', 'tier:"pro"'),
+        });
+      },
+    );
+    await page.route(
+      `**/app/api/backend/clusters/${clusterId}/http_monitors`,
+      (route) =>
+        route.request().method() === 'POST'
+          ? route.fulfill({
+              json: {
+                id: '000000000000000000000002',
+                clusterId,
+                name: 'Nightly backup',
+                mode: 'push',
+                pushKey: 'e2e-push-key',
+              },
+            })
+          : route.fallback(),
+    );
+
+    await page.goto(`/app/domains/${clusterId}/uptime/new`);
+    await page.getByRole('radio', { name: 'You send heartbeats' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Nightly backup');
+
+    await expect(page.getByText('/ping/')).toHaveText(
+      /^\s*https?:\/\/[^/]+\/ping\/e2e-push-key\s*$/,
+    );
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
+  test('check 19: an MCP client reaches only the domains its user chose', async () => {
+    const client = await startMcpClient(page);
+    const approve = page.getByRole('button', { name: 'Approve' });
+    const callback = new RegExp(`^${client.redirectUri}`);
+
+    try {
+      await page.goto(client.consentPath);
+      await page.waitForLoadState('networkidle');
+      await expect(
+        page.getByRole('radio', { name: 'All domains' }),
+      ).toBeChecked();
+      await approve.click();
+      await page.waitForURL(callback);
+
+      expect(
+        await readKeyAccess(page, await client.redeem(page.url())),
+      ).toEqual({ kind: 'all' });
+
+      await page.goto(client.consentPath);
+      await page.waitForLoadState('networkidle');
+      await page.getByRole('radio', { name: 'Selected domains' }).click();
+      await expect(approve).toBeDisabled();
+      await page
+        .locator('form')
+        .evaluate((form: HTMLFormElement) => form.submit());
+
+      await expect(page.getByRole('alert')).toHaveText(
+        'Choose at least one domain, or all domains.',
+      );
+      await page.waitForLoadState('networkidle');
+      await expect(
+        page.getByRole('radio', { name: 'Selected domains' }),
+      ).toBeChecked();
+      await expect(approve).toBeDisabled();
+
+      const domain = page.getByRole('checkbox', { name: 'example.net' });
+      const domainId = await domain.getAttribute('value');
+
+      await domain.check();
+      await approve.click();
+      await page.waitForURL(callback);
+
+      expect(
+        await readKeyAccess(page, await client.redeem(page.url())),
+      ).toEqual({ kind: 'clusters', ids: [domainId] });
+    } finally {
+      client.stop();
+    }
+  });
+
+  test('check 20: only a key with write for domains reads the ingest key', async () => {
+    const clusterId = dashboardPath.split('/')[3];
+    const dialog = page.getByRole('dialog');
+    const domains = dialog.getByRole('radiogroup', { name: 'Domains' });
+    const hint = dialog.getByText(
+      'Can read the ingest key of each domain it reaches.',
+    );
+    const createKey = async (): Promise<string> => {
+      await dialog.getByLabel('Label').fill('Test key');
+      await dialog.getByRole('radio', { name: 'Everything' }).click();
+      const created = page.waitForResponse('**/app/api/user/personal-api-keys');
+      await dialog.getByRole('button', { name: 'Create key' }).click();
+      const { value } = (await (await created).json()) as { value: string };
+      await dialog.getByRole('button', { name: 'Done' }).click();
+
+      return value;
+    };
+    const ingestKeyStatus = async (key: string): Promise<number> => {
+      const response = await page.request.get(
+        `${API_URL}/clusters/${clusterId}/ingest-key`,
+        { headers: { Authorization: `Bearer ${key}` } },
+      );
+
+      return response.status();
+    };
+
+    await page.goto('/app/account/api-keys');
+    await page.waitForLoadState('networkidle');
+
+    await page.getByRole('button', { name: 'New key' }).click();
+    await expect(domains.getByRole('radio', { name: 'Read' })).toBeChecked();
+    await expect(hint).toBeHidden();
+    expect(await ingestKeyStatus(await createKey())).toBe(403);
+
+    await page.getByRole('button', { name: 'New key' }).click();
+    await domains.getByRole('radio', { name: 'Write' }).click();
+    await expect(hint).toBeVisible();
+    expect(await ingestKeyStatus(await createKey())).toBe(200);
   });
 
   test('check 14: submitting from a feature page opens the full-screen preview on home', async () => {
@@ -619,7 +824,7 @@ test.describe('first check and the way in', () => {
       }
     });
     await page.route('**/app/api/auth/session', (route) =>
-      route.fulfill({ json: { user: CLAIMED_USER, token: 'claimed' } }),
+      route.fulfill({ json: { user: CLAIMED_USER } }),
     );
 
     await page.goto('/for/example.com');

@@ -11,9 +11,12 @@ inputs:
     required: true
   ssh-private-key:
     required: true
+  ssh-host-key:
+    required: true
 
   # Docker
-  image-name:
+  image:
+    description: 'Image to run, as <name>@sha256:<digest>'
     required: true
   container-name:
     required: true
@@ -110,62 +113,118 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    - name: Update image inside VPS
-      uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+    - name: Set up SSH
+      uses: './.github/templates/ssh-setup'
       with:
         host: ${{ inputs.host }}
-        USERNAME: ${{ inputs.username }}
-        PORT: ${{ inputs.port }}
-        KEY: ${{ inputs.ssh-private-key }}
-        script: |
-          set -e
-          umask 077
-          mkdir -p ~/logdash
-          ENV_FILE=~/logdash/${{ inputs.container-name }}.env
-          cat > "$ENV_FILE" <<'EOF'
-          MONGO_URL=${{ inputs.mongo-url }}
-          GITHUB_OAUTH_CLIENT_ID=${{ inputs.github-oauth-client-id }}
-          GITHUB_OAUTH_CLIENT_SECRET=${{ inputs.github-oauth-client-secret }}
-          GITHUB_OAUTH_CLIENT_ID_ALTERNATIVE=${{ inputs.github-oauth-client-id-alternative }}
-          GITHUB_OAUTH_CLIENT_SECRET_ALTERNATIVE=${{ inputs.github-oauth-client-secret-alternative }}
-          RESEND_API_KEY=${{ inputs.resend-api-key }}
-          STRIPE_API_KEY_SECRET=${{ inputs.stripe-api-key-secret }}
-          STRIPE_SIGNATURE=${{ inputs.stripe-signature }}
-          OUR_ENV=${{ inputs.our-env }}
-          REDIS_URL=${{ inputs.redis-url }}
-          REDIS_SOCKET_PATH=${{ inputs.redis-socket-path }}
-          REDIS_PASSWORD=${{ inputs.redis-password }}
-          STRIPE_EARLY_BIRD_PRICE_ID=${{ inputs.stripe-early-bird-price-id }}
-          STRIPE_BUILDER_PRICE_ID=${{ inputs.stripe-builder-price-id }}
-          STRIPE_PRO_PRICE_ID=${{ inputs.stripe-pro-price-id }}
-          DEMO_DASHBOARD_API_KEY=${{ inputs.demo-dashboard-api-key }}
-          LOGDASH_API_KEY=${{ inputs.logdash-api-key }}
-          TELEGRAM_TOKEN=${{ inputs.telegram-token }}
-          WHITELISTED_EMAILS=${{ inputs.whitelisted-emails }}
-          AUTH_JWT_SECRET=${{ inputs.auth-jwt-secret }}
-          PERSONAL_API_KEY_HMAC_SECRET=${{ inputs.personal-api-key-hmac-secret }}
-          CLICKHOUSE_HOST=${{ inputs.clickhouse-host }}
-          CLICKHOUSE_PORT=${{ inputs.clickhouse-port }}
-          CLICKHOUSE_USER=${{ inputs.clickhouse-user }}
-          CLICKHOUSE_PASSWORD=${{ inputs.clickhouse-password }}
-          CLICKHOUSE_DATABASE=${{ inputs.clickhouse-database }}
-          SWAGGER_PASSWORD=${{ inputs.swagger-password }}
-          TELEGRAM_UPTIME_BOT_TOKEN=${{ inputs.telegram-uptime-bot-token }}
-          TELEGRAM_UPTIME_BOT_SECRET=${{ inputs.telegram-uptime-bot-secret }}
-          ADMIN_SUPER_SECRET_ADMIN_KEY=${{ inputs.admin-super-secret-admin-key }}
-          INTERNAL_TELEGRAM_BOT_TOKEN=${{ inputs.internal-telegram-bot-token }}
-          GOOGLE_OAUTH_CLIENT_ID=${{ inputs.google-oauth-client-id }}
-          GOOGLE_OAUTH_CLIENT_SECRET=${{ inputs.google-oauth-client-secret }}
-          GOOGLE_OAUTH_CLIENT_ID_LOCAL=${{ inputs.google-oauth-client-id-local }}
-          GOOGLE_OAUTH_CLIENT_SECRET_LOCAL=${{ inputs.google-oauth-client-secret-local }}
-          GITHUB_OAUTH_CLIENT_ID_LOCAL=${{ inputs.github-oauth-client-id-local }}
-          GITHUB_OAUTH_CLIENT_SECRET_LOCAL=${{ inputs.github-oauth-client-secret-local }}
-          GOOGLE_OAUTH_REDIRECT_URI_LOCAL=${{ inputs.google-oauth-redirect-uri-local }}
-          WATCHLIST_PROJECT_ID=${{ inputs.watchlist-project-id }}
-          SHUTDOWN_DRAIN_MS=5000
-          EOF
+        username: ${{ inputs.username }}
+        port: ${{ inputs.port }}
+        ssh-private-key: ${{ inputs.ssh-private-key }}
+        ssh-host-key: ${{ inputs.ssh-host-key }}
 
-          # The zero-downtime deploy script is installed on the server from the infrastructure repo.
-          # It starts the new container next to the old one, and if the new one never answers /health
-          # it fails the deploy and the old one keeps serving. Without the script the deploy fails too.
-          /usr/local/bin/logdash-deploy-backend ${{ inputs.container-name }} ${{ inputs.image-name }} "$ENV_FILE"
+    # A variable reaches the container only when it is in env and in the list below.
+    - name: Write env file
+      env:
+        MONGO_URL: ${{ inputs.mongo-url }}
+        GITHUB_OAUTH_CLIENT_ID: ${{ inputs.github-oauth-client-id }}
+        GITHUB_OAUTH_CLIENT_SECRET: ${{ inputs.github-oauth-client-secret }}
+        GITHUB_OAUTH_CLIENT_ID_ALTERNATIVE: ${{ inputs.github-oauth-client-id-alternative }}
+        GITHUB_OAUTH_CLIENT_SECRET_ALTERNATIVE: ${{ inputs.github-oauth-client-secret-alternative }}
+        RESEND_API_KEY: ${{ inputs.resend-api-key }}
+        STRIPE_API_KEY_SECRET: ${{ inputs.stripe-api-key-secret }}
+        STRIPE_SIGNATURE: ${{ inputs.stripe-signature }}
+        OUR_ENV: ${{ inputs.our-env }}
+        REDIS_URL: ${{ inputs.redis-url }}
+        REDIS_SOCKET_PATH: ${{ inputs.redis-socket-path }}
+        REDIS_PASSWORD: ${{ inputs.redis-password }}
+        STRIPE_EARLY_BIRD_PRICE_ID: ${{ inputs.stripe-early-bird-price-id }}
+        STRIPE_BUILDER_PRICE_ID: ${{ inputs.stripe-builder-price-id }}
+        STRIPE_PRO_PRICE_ID: ${{ inputs.stripe-pro-price-id }}
+        DEMO_DASHBOARD_API_KEY: ${{ inputs.demo-dashboard-api-key }}
+        LOGDASH_API_KEY: ${{ inputs.logdash-api-key }}
+        TELEGRAM_TOKEN: ${{ inputs.telegram-token }}
+        WHITELISTED_EMAILS: ${{ inputs.whitelisted-emails }}
+        AUTH_JWT_SECRET: ${{ inputs.auth-jwt-secret }}
+        PERSONAL_API_KEY_HMAC_SECRET: ${{ inputs.personal-api-key-hmac-secret }}
+        CLICKHOUSE_HOST: ${{ inputs.clickhouse-host }}
+        CLICKHOUSE_PORT: ${{ inputs.clickhouse-port }}
+        CLICKHOUSE_USER: ${{ inputs.clickhouse-user }}
+        CLICKHOUSE_PASSWORD: ${{ inputs.clickhouse-password }}
+        CLICKHOUSE_DATABASE: ${{ inputs.clickhouse-database }}
+        SWAGGER_PASSWORD: ${{ inputs.swagger-password }}
+        TELEGRAM_UPTIME_BOT_TOKEN: ${{ inputs.telegram-uptime-bot-token }}
+        TELEGRAM_UPTIME_BOT_SECRET: ${{ inputs.telegram-uptime-bot-secret }}
+        ADMIN_SUPER_SECRET_ADMIN_KEY: ${{ inputs.admin-super-secret-admin-key }}
+        INTERNAL_TELEGRAM_BOT_TOKEN: ${{ inputs.internal-telegram-bot-token }}
+        GOOGLE_OAUTH_CLIENT_ID: ${{ inputs.google-oauth-client-id }}
+        GOOGLE_OAUTH_CLIENT_SECRET: ${{ inputs.google-oauth-client-secret }}
+        GOOGLE_OAUTH_CLIENT_ID_LOCAL: ${{ inputs.google-oauth-client-id-local }}
+        GOOGLE_OAUTH_CLIENT_SECRET_LOCAL: ${{ inputs.google-oauth-client-secret-local }}
+        GITHUB_OAUTH_CLIENT_ID_LOCAL: ${{ inputs.github-oauth-client-id-local }}
+        GITHUB_OAUTH_CLIENT_SECRET_LOCAL: ${{ inputs.github-oauth-client-secret-local }}
+        GOOGLE_OAUTH_REDIRECT_URI_LOCAL: ${{ inputs.google-oauth-redirect-uri-local }}
+        WATCHLIST_PROJECT_ID: ${{ inputs.watchlist-project-id }}
+        SHUTDOWN_DRAIN_MS: '5000'
+      run: |
+        ./.github/scripts/write-env-file.sh "$RUNNER_TEMP/backend.env" \
+          MONGO_URL \
+          GITHUB_OAUTH_CLIENT_ID \
+          GITHUB_OAUTH_CLIENT_SECRET \
+          GITHUB_OAUTH_CLIENT_ID_ALTERNATIVE \
+          GITHUB_OAUTH_CLIENT_SECRET_ALTERNATIVE \
+          RESEND_API_KEY \
+          STRIPE_API_KEY_SECRET \
+          STRIPE_SIGNATURE \
+          OUR_ENV \
+          REDIS_URL \
+          REDIS_SOCKET_PATH \
+          REDIS_PASSWORD \
+          STRIPE_EARLY_BIRD_PRICE_ID \
+          STRIPE_BUILDER_PRICE_ID \
+          STRIPE_PRO_PRICE_ID \
+          DEMO_DASHBOARD_API_KEY \
+          LOGDASH_API_KEY \
+          TELEGRAM_TOKEN \
+          WHITELISTED_EMAILS \
+          AUTH_JWT_SECRET \
+          PERSONAL_API_KEY_HMAC_SECRET \
+          CLICKHOUSE_HOST \
+          CLICKHOUSE_PORT \
+          CLICKHOUSE_USER \
+          CLICKHOUSE_PASSWORD \
+          CLICKHOUSE_DATABASE \
+          SWAGGER_PASSWORD \
+          TELEGRAM_UPTIME_BOT_TOKEN \
+          TELEGRAM_UPTIME_BOT_SECRET \
+          ADMIN_SUPER_SECRET_ADMIN_KEY \
+          INTERNAL_TELEGRAM_BOT_TOKEN \
+          GOOGLE_OAUTH_CLIENT_ID \
+          GOOGLE_OAUTH_CLIENT_SECRET \
+          GOOGLE_OAUTH_CLIENT_ID_LOCAL \
+          GOOGLE_OAUTH_CLIENT_SECRET_LOCAL \
+          GITHUB_OAUTH_CLIENT_ID_LOCAL \
+          GITHUB_OAUTH_CLIENT_SECRET_LOCAL \
+          GOOGLE_OAUTH_REDIRECT_URI_LOCAL \
+          WATCHLIST_PROJECT_ID \
+          SHUTDOWN_DRAIN_MS
+      shell: bash
+
+    # The zero-downtime deploy script is installed on the server from the infrastructure repo.
+    # It starts the new container next to the old one, and if the new one never answers /health
+    # it fails the deploy and the old one keeps serving. Without the script the deploy fails too.
+    - name: Update image inside VPS
+      env:
+        CONTAINER_NAME: ${{ inputs.container-name }}
+        IMAGE: ${{ inputs.image }}
+      run: |
+        ENV_FILE="logdash/${CONTAINER_NAME}.env"
+        ssh -F "$RUNNER_TEMP/ssh/config" prod \
+          "umask 077 && mkdir -p ~/logdash && cat > ~/'$ENV_FILE'" < "$RUNNER_TEMP/backend.env"
+        ssh -F "$RUNNER_TEMP/ssh/config" prod \
+          "/usr/local/bin/logdash-deploy-backend '$CONTAINER_NAME' '$IMAGE' ~/'$ENV_FILE'"
+      shell: bash
+
+    - name: Remove SSH key and env file
+      if: always()
+      run: rm -rf "$RUNNER_TEMP/ssh" "$RUNNER_TEMP/backend.env"
+      shell: bash

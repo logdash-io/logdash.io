@@ -197,7 +197,7 @@ export const page: DocPage = {
     { type: 'heading', text: 'Heartbeats' },
     {
       type: 'paragraph',
-      text: 'Ping a heartbeat monitor with `POST /ping/<monitor-id>`. It needs no key. See [Cron and heartbeats](/docs/monitoring/heartbeats).',
+      text: 'Ping a heartbeat monitor with `POST /ping/<ping-key>`. The ping key is the last part of the endpoint, so the request needs no header. See [Cron and heartbeats](/docs/monitoring/heartbeats).',
     },
     { type: 'heading', text: 'Read your data' },
     {

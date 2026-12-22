@@ -1,11 +1,15 @@
+import { decryptIngestKeyValue } from '../ingest-key.encryption';
 import { ApiKeyEntity } from './api-key.entity';
 import { ApiKeyNormalized, ApiKeySerialized } from './api-key.interface';
 
 export class ApiKeySerializer {
-  public static normalize(entity: ApiKeyEntity): ApiKeyNormalized {
+  public static normalize(
+    entity: ApiKeyEntity,
+    value = entity.value ?? decryptIngestKeyValue(entity.encryptedValue),
+  ): ApiKeyNormalized {
     return {
       id: entity._id.toString(),
-      value: entity.value,
+      value,
       projectId: entity.projectId,
       clusterId: entity.clusterId,
     };

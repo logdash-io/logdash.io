@@ -4,6 +4,7 @@ import { ScopeEntry } from '../../../personal-api-key/core/types/scope-entry.typ
 
 export interface RequestUser {
   id: string;
+  sid?: string;
   scopes?: ScopeEntry[];
   access?: AccessRestriction;
   viaPersonalKey?: boolean;

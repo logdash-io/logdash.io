@@ -42,15 +42,16 @@ export class BadgeCompositionService {
   ) {}
 
   public async composeBadge(dto: ComposeBadgeDto): Promise<string> {
-    const cacheKey = `badge:${dto.publicDashboardIdOrDomain}:${dto.badgeKey}:${dto.style}:${dto.period}:${dto.theme}`;
+    const dashboard = await this.readPublicDashboard(dto.publicDashboardIdOrDomain);
+    const monitor = await this.readDashboardMonitor(dashboard, dto.badgeKey);
+
+    const cacheKey = `badge:${dashboard.id}:${monitor.id}:${dto.style}:${dto.period}:${dto.theme}`;
     const cachedBadge = await this.redisService.get(cacheKey);
 
     if (cachedBadge) {
       return cachedBadge;
     }
 
-    const dashboard = await this.readPublicDashboard(dto.publicDashboardIdOrDomain);
-    const monitor = await this.readDashboardMonitor(dashboard, dto.badgeKey);
     const clusterTier = await this.clusterReadCachedService.readTier(dashboard.clusterId);
 
     const [status, periodUptime, dailyBuckets] = await Promise.all([

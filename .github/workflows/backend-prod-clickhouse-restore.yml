@@ -1,14 +1,12 @@
 name: Clickhouse restore (prod)
+# Shows the admin who approves the run which backup it restores.
+run-name: Clickhouse restore (prod) from ${{ inputs.object_key }}
 
 on:
   workflow_dispatch:
     inputs:
-      backup_run_id:
-        description: 'GitHub Run ID of the backup workflow to restore from'
-        required: true
-        type: string
-      artifact_name:
-        description: 'Name of the backup artifact to restore from'
+      object_key:
+        description: 'Object key of the backup in the R2 bucket: clickhouse/<timestamp>-<run id>.tar.gz.enc'
         required: true
         type: string
       confirmation_password:
@@ -18,32 +16,51 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   restore:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    environment: production-restore
+    # Shared with the ClickHouse migrations, so the two never overlap. It is on the job, because
+    # a group on the workflow is held for as long as the run waits for its approval.
+    concurrency:
+      group: clickhouse-prod-write
+      cancel-in-progress: false
+      queue: max
 
     steps:
-      - name: Validate Input Password
+      - name: Validate Inputs
         env:
           CONFIRMATION_PASSWORD: ${{ github.event.inputs.confirmation_password }}
+          OBJECT_KEY: ${{ github.event.inputs.object_key }}
         run: |
           if [ "$CONFIRMATION_PASSWORD" != "RESTORE_CONFIRMED" ]; then
             echo "❌ Invalid confirmation password. Please type 'RESTORE_CONFIRMED' to proceed."
             exit 1
           fi
-          echo "✅ Confirmation password validated"
+          if [[ ! "$OBJECT_KEY" =~ ^clickhouse/[A-Za-z0-9._-]+$ ]]; then
+            echo "❌ Invalid object key. It must look like clickhouse/<timestamp>-<run id>.tar.gz.enc"
+            exit 1
+          fi
+          echo "✅ Inputs validated"
         shell: bash
 
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Check Backup Storage Settings
+        env:
+          BACKEND_BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.BACKEND_BACKUP_R2_ACCESS_KEY_ID }}
+          BACKEND_BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.BACKEND_BACKUP_R2_SECRET_ACCESS_KEY }}
+          BACKEND_BACKUP_R2_ENDPOINT: ${{ vars.BACKEND_BACKUP_R2_ENDPOINT }}
+          BACKEND_BACKUP_R2_BUCKET: ${{ vars.BACKEND_BACKUP_R2_BUCKET }}
+        run: ./.github/scripts/backup-storage.sh check
+        shell: bash
 
       - name: Install ClickHouse Client
-        run: |
-          curl https://clickhouse.com/ | sh
-          sudo ./clickhouse install
-        shell: bash
+        uses: './.github/templates/install-clickhouse-client'
 
       - name: Open ClickHouse tunnel
         uses: './.github/templates/clickhouse-tunnel'
@@ -52,50 +69,37 @@ jobs:
           ssh-port: ${{ secrets.BACKEND_PROD_SSH_PORT }}
           ssh-user: ${{ secrets.BACKEND_PROD_SSH_USER }}
           ssh-private-key: ${{ secrets.BACKEND_PROD_SSH_KEY }}
+          ssh-host-key: ${{ vars.BACKEND_PROD_SSH_HOST_KEY }}
           clickhouse-host: ${{ secrets.BACKEND_PROD_CLICKHOUSE_EXTERNAL_HOST }}
           ports: ${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }}
 
-      - name: Download Backup Artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ github.event.inputs.artifact_name }}
-          run-id: ${{ github.event.inputs.backup_run_id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: ./restore
+      - name: Download Backup
+        env:
+          BACKEND_BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.BACKEND_BACKUP_R2_ACCESS_KEY_ID }}
+          BACKEND_BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.BACKEND_BACKUP_R2_SECRET_ACCESS_KEY }}
+          BACKEND_BACKUP_R2_ENDPOINT: ${{ vars.BACKEND_BACKUP_R2_ENDPOINT }}
+          BACKEND_BACKUP_R2_BUCKET: ${{ vars.BACKEND_BACKUP_R2_BUCKET }}
+          OBJECT_KEY: ${{ github.event.inputs.object_key }}
+        run: |
+          mkdir restore
+          ./.github/scripts/backup-storage.sh download "$OBJECT_KEY" restore/backup.tar.gz.enc
+        shell: bash
 
       - name: Decrypt and Extract Backup
+        env:
+          ENCRYPTION_KEY: ${{ secrets.BACKEND_BACKUP_ARTIFACT_KEY }}
         run: |
           cd restore
-
-          # Only encrypted, HMAC-authenticated backups are accepted. Backups have been
-          # encrypted since 2025-06-17 and retention is 14 days, so an unencrypted
-          # artifact can only mean something tampered with or replaced it.
-          ENCRYPTED_FILE=$(find . -name "clickhouse_backup_prod_*.tar.gz.enc" | head -1)
-
-          if [ -z "$ENCRYPTED_FILE" ]; then
-            echo "❌ No encrypted backup file (clickhouse_backup_prod_*.tar.gz.enc) found in artifact"
-            exit 1
-          fi
-
-          echo "Found encrypted backup file: $ENCRYPTED_FILE"
 
           # Make script executable
           chmod +x ../.github/scripts/decrypt-backup.sh
 
           # Decrypt the backup (fails closed if the HMAC does not verify)
-          DECRYPTED_FILE="${ENCRYPTED_FILE%.enc}"
           echo "🔓 Decrypting backup..."
-          ../.github/scripts/decrypt-backup.sh \
-            "$ENCRYPTED_FILE" \
-            "$DECRYPTED_FILE" \
-            "${{ secrets.BACKEND_BACKUP_ARTIFACT_KEY }}"
-
-          BACKUP_FILE="$DECRYPTED_FILE"
-
-          echo "Using backup file: $BACKUP_FILE"
+          ../.github/scripts/decrypt-backup.sh backup.tar.gz.enc backup.tar.gz
 
           # Extract backup
-          tar -xzf "$BACKUP_FILE"
+          tar -xzf backup.tar.gz
 
           # Validate backup structure
           if [ ! -f "backup/metadata.txt" ]; then
@@ -113,71 +117,68 @@ jobs:
           # Display backup information
           echo "📋 Backup Information:"
           cat backup/metadata.txt
-
-          echo "📊 Tables in backup:"
-          cat backup/tables_list.tsv
         shell: bash
 
       - name: Test ClickHouse Connection
+        env:
+          CLICKHOUSE_PORT: ${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }}
+          CLICKHOUSE_USER: ${{ secrets.BACKEND_PROD_CLICKHOUSE_USER }}
+          CLICKHOUSE_PASSWORD: ${{ secrets.BACKEND_PROD_CLICKHOUSE_PASSWORD }}
         run: |
           echo "🔗 Testing ClickHouse connection..."
 
           # Through the SSH tunnel opened above. clickhouse client skips compression for
-          # localhost, so every call turns it back on to keep the tunnel fast.
-          CLICKHOUSE_HOST=127.0.0.1
+          # localhost, so every call turns it back on to keep the tunnel fast. It reads
+          # CLICKHOUSE_USER and CLICKHOUSE_PASSWORD from the environment.
+          CLIENT=(clickhouse client --host=127.0.0.1 --port="$CLICKHOUSE_PORT" --compression=1 --database=default)
 
-          ./clickhouse client \
-            --host="${CLICKHOUSE_HOST}" \
-            --compression=1 \
-            --port=${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }} \
-            --user="${{ secrets.BACKEND_PROD_CLICKHOUSE_USER }}" \
-            --password="${{ secrets.BACKEND_PROD_CLICKHOUSE_PASSWORD }}" \
-            --database=default \
-            --query="SELECT 1 as connection_test"
+          "${CLIENT[@]}" --query="SELECT 1 as connection_test"
           echo "✅ ClickHouse connection successful"
         shell: bash
 
       - name: Restore Tables
+        env:
+          CLICKHOUSE_PORT: ${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }}
+          CLICKHOUSE_USER: ${{ secrets.BACKEND_PROD_CLICKHOUSE_USER }}
+          CLICKHOUSE_PASSWORD: ${{ secrets.BACKEND_PROD_CLICKHOUSE_PASSWORD }}
         run: |
           echo "🔄 Starting table restoration..."
           cd restore
 
           # Through the SSH tunnel opened above. clickhouse client skips compression for
-          # localhost, so every call turns it back on to keep the tunnel fast.
-          CLICKHOUSE_HOST=127.0.0.1
+          # localhost, so every call turns it back on to keep the tunnel fast. It reads
+          # CLICKHOUSE_USER and CLICKHOUSE_PASSWORD from the environment.
+          CLIENT=(clickhouse client --host=127.0.0.1 --port="$CLICKHOUSE_PORT" --compression=1 --database=default)
+
+          # The log is PUBLIC: print no table names. A table number is the position of the table in
+          # tables_list.tsv of the backup. A client error holds the name and the whole statement, so
+          # print only its code, such as "Code: 57 (TABLE_ALREADY_EXISTS)".
+          TOTAL=$(awk -F'\t' '$1 == "default" && $2 != "tables_list" { n++ } END { print n + 0 }' backup/tables_list.tsv)
+          NUMBER=0
+          fail() {
+            echo "::error::Table $NUMBER of $TOTAL: $1 failed. $(grep 'Code: ' client_error.txt | grep -oE 'Code: [0-9]+|\([A-Z][A-Z0-9_]+\)' | tr '\n' ' ')"
+            exit 1
+          }
 
           # Restore tables from backup
           while IFS=$'\t' read -r database table _; do
             if [ "$database" = "default" ] && [ "$table" != "tables_list" ]; then
-              echo "🔧 Restoring table: $table"
+              NUMBER=$((NUMBER + 1))
+              echo "🔧 Restoring table $NUMBER of $TOTAL"
               # Create table schema
               if [ -f "backup/${table}_schema.sql" ]; then
-                echo "Creating schema for table: $table"
-                ../clickhouse client \
-                  --host="${CLICKHOUSE_HOST}" \
-                  --compression=1 \
-                  --port=${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }} \
-                  --user="${{ secrets.BACKEND_PROD_CLICKHOUSE_USER }}" \
-                  --password="${{ secrets.BACKEND_PROD_CLICKHOUSE_PASSWORD }}" \
-                  --database=default \
-                  --multiquery < "backup/${table}_schema.sql"
+                # The backup holds the statement as one TSV value, with its line breaks escaped.
+                { clickhouse local --input-format=TSV --output-format=TSVRaw --structure="ddl String" \
+                  --query="SELECT ddl FROM table" < "backup/${table}_schema.sql" | "${CLIENT[@]}" --multiquery; } 2> client_error.txt || fail "schema"
               else
-                echo "⚠️ Schema file not found for table: $table"
+                echo "⚠️ Table $NUMBER of $TOTAL: schema file not found"
                 continue
               fi
-              # Restore data if data file exists
-              if [ -f "backup/${table}_data.native" ]; then
-                echo "Restoring data for table: $table"
-                ../clickhouse client \
-                  --host="${CLICKHOUSE_HOST}" \
-                  --compression=1 \
-                  --port=${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }} \
-                  --user="${{ secrets.BACKEND_PROD_CLICKHOUSE_USER }}" \
-                  --password="${{ secrets.BACKEND_PROD_CLICKHOUSE_PASSWORD }}" \
-                  --database=default \
-                  --query="INSERT INTO $table FORMAT Native" < "backup/${table}_data.native"
+              # An empty table has an empty data file, and the client rejects an empty insert.
+              if [ -s "backup/${table}_data.native" ]; then
+                "${CLIENT[@]}" --query="INSERT INTO $table FORMAT Native" < "backup/${table}_data.native" 2> client_error.txt || fail "data"
               else
-                echo "⚠️ Data file not found for table: $table"
+                echo "⚠️ Table $NUMBER of $TOTAL: no data"
               fi
             fi
           done < backup/tables_list.tsv
@@ -186,35 +187,22 @@ jobs:
         shell: bash
 
       - name: Verify Restoration
+        env:
+          CLICKHOUSE_PORT: ${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }}
+          CLICKHOUSE_USER: ${{ secrets.BACKEND_PROD_CLICKHOUSE_USER }}
+          CLICKHOUSE_PASSWORD: ${{ secrets.BACKEND_PROD_CLICKHOUSE_PASSWORD }}
         run: |
           echo "🔍 Verifying restoration..."
 
           # Through the SSH tunnel opened above. clickhouse client skips compression for
-          # localhost, so every call turns it back on to keep the tunnel fast.
-          CLICKHOUSE_HOST=127.0.0.1
+          # localhost, so every call turns it back on to keep the tunnel fast. It reads
+          # CLICKHOUSE_USER and CLICKHOUSE_PASSWORD from the environment.
+          CLIENT=(clickhouse client --host=127.0.0.1 --port="$CLICKHOUSE_PORT" --compression=1 --database=default)
 
           # Get restored tables count
-          RESTORED_TABLES=$(./clickhouse client \
-            --host="${CLICKHOUSE_HOST}" \
-            --compression=1 \
-            --port=${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }} \
-            --user="${{ secrets.BACKEND_PROD_CLICKHOUSE_USER }}" \
-            --password="${{ secrets.BACKEND_PROD_CLICKHOUSE_PASSWORD }}" \
-            --database=default \
-            --query="SELECT COUNT(*) FROM system.tables WHERE database = 'default' AND engine NOT LIKE '%System%'")
+          RESTORED_TABLES=$("${CLIENT[@]}" --query="SELECT COUNT(*) FROM system.tables WHERE database = 'default' AND engine NOT LIKE '%System%'")
 
           echo "📊 Number of restored tables: $RESTORED_TABLES"
-
-          # List restored tables with row counts
-          echo "📋 Restored tables with row counts:"
-          ./clickhouse client \
-            --host="${CLICKHOUSE_HOST}" \
-            --compression=1 \
-            --port=${{ secrets.BACKEND_PROD_CLICKHOUSE_PORT_TCP }} \
-            --user="${{ secrets.BACKEND_PROD_CLICKHOUSE_USER }}" \
-            --password="${{ secrets.BACKEND_PROD_CLICKHOUSE_PASSWORD }}" \
-            --database=default \
-            --query="SELECT name, total_rows FROM system.tables WHERE database = 'default' AND engine NOT LIKE '%System%' ORDER BY name"
 
           echo "✅ Restoration verification completed"
         shell: bash

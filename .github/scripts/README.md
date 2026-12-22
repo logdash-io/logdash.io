@@ -1,10 +1,20 @@
-# Backup Encryption Scripts
+# Workflow Scripts
 
-This directory contains scripts for encrypting and decrypting ClickHouse backup artifacts to secure them in the public repository.
+This directory contains the scripts that encrypt the ClickHouse and MongoDB backups and keep them in a private Cloudflare R2 bucket.
+`write-env-file.sh` is separate: the deploy actions use it to build the env file of a container.
 
 ## Overview
 
-The backup system encrypts all database dump artifacts before uploading them as GitHub Actions artifacts. This ensures that sensitive database data is protected even in a public repository.
+The backup workflows encrypt every database dump on the runner and upload only the encrypted file to R2.
+Nothing goes to GitHub Actions artifacts, because the repository is public and so are its artifacts.
+
+| Workflow | Schedule | Object key |
+| --- | --- | --- |
+| `backend-prod-clickhouse-backup.yml` | every 6 hours | `clickhouse/<UTC timestamp>-<run id>.tar.gz.enc` |
+| `backend-prod-mongo-backup.yml` | every hour | `mongo/<UTC timestamp>-<run id>.tar.gz.enc` |
+
+A lifecycle rule on the bucket deletes each object after 14 days.
+The rule is set in Cloudflare, not in this repository.
 
 ## Security Features
 
@@ -22,13 +32,14 @@ Encrypts a backup file using AES-256-CBC encryption with HMAC authentication.
 **Usage:**
 
 ```bash
-./encrypt-backup.sh <input_file> <output_file> <encryption_key>
+ENCRYPTION_KEY=... ./encrypt-backup.sh <input_file> <output_file>
 ```
 
 **Example:**
 
 ```bash
-./encrypt-backup.sh backup.tar.gz backup.tar.gz.enc "$ENCRYPTION_KEY"
+read -rs ENCRYPTION_KEY && export ENCRYPTION_KEY
+./encrypt-backup.sh backup.tar.gz backup.tar.gz.enc
 ```
 
 ### `decrypt-backup.sh`
@@ -39,37 +50,82 @@ valid header, with a bad HMAC, or with the wrong key is rejected and no output i
 **Usage:**
 
 ```bash
-./decrypt-backup.sh <encrypted_file> <output_file> <encryption_key>
+ENCRYPTION_KEY=... ./decrypt-backup.sh <encrypted_file> <output_file>
 ```
 
 **Example:**
 
 ```bash
-./decrypt-backup.sh backup.tar.gz.enc backup.tar.gz "$ENCRYPTION_KEY"
+read -rs ENCRYPTION_KEY && export ENCRYPTION_KEY
+./decrypt-backup.sh backup.tar.gz.enc backup.tar.gz
 ```
 
-## GitHub Secrets
+### `backup-storage.sh`
 
-The encryption system uses the following GitHub secret:
+Uploads and downloads the encrypted files with the `aws` CLI.
+It reads the four `BACKEND_BACKUP_R2_*` values below from the environment and stops when one is missing.
+After an upload it compares the size of the object with the local file, and fails when they differ.
 
-- `BACKEND_BACKUP_ARTIFACT_KEY`: The encryption key used for all backup encryption/decryption operations
+**Usage:**
 
-## Workflow Integration
+```bash
+./backup-storage.sh check
+./backup-storage.sh upload <file> <object_key>
+./backup-storage.sh download <object_key> <file>
+```
 
-### Backup Workflow
+## GitHub Secrets and Variables
 
-1. Creates ClickHouse backup
-2. Compresses backup into tar.gz
-3. **Encrypts** the compressed backup using AES-256-CBC + HMAC
-4. Removes unencrypted backup for security
-5. Uploads the encrypted backup as a workflow artifact (14 day retention)
+| Name | Kind | Value |
+| --- | --- | --- |
+| `BACKEND_BACKUP_ARTIFACT_KEY` | secret | The key for all encryption and decryption. The workflows pass it to the scripts as `ENCRYPTION_KEY` |
+| `BACKEND_BACKUP_R2_ACCESS_KEY_ID` | secret | Access key ID of an R2 API token |
+| `BACKEND_BACKUP_R2_SECRET_ACCESS_KEY` | secret | Secret access key of the same token |
+| `BACKEND_BACKUP_R2_ENDPOINT` | variable | `https://<account id>.r2.cloudflarestorage.com`, without the bucket name |
+| `BACKEND_BACKUP_R2_BUCKET` | variable | Name of the bucket |
 
-### Restore Workflow
+The token needs the permission **Object Read & Write**, for this one bucket only.
 
-1. Downloads backup artifact
-2. **Decrypts** and **verifies HMAC** of the backup
-3. Extracts and validates backup
-4. Restores database tables
+## Restore ClickHouse
+
+The restore workflow creates every table, so it needs a database that does not have them yet.
+
+1. Find the object key in the log of the backup run or in the R2 dashboard.
+2. Run the workflow **Clickhouse restore (prod)** from `main` with that key, and type `RESTORE_CONFIRMED`.
+3. An admin approves the run, because the job uses the environment `production-restore`.
+4. The workflow downloads the file, verifies its HMAC, decrypts it and restores the tables.
+
+## Restore MongoDB
+
+There is no workflow for it.
+You need the `aws` CLI, and `mongorestore` from the MongoDB Database Tools.
+GitHub never shows a secret again, so take the values from where you keep them.
+For the download, an R2 token with **Object Read only** is enough.
+
+Run this in the root of the repository:
+
+```bash
+read -rs BACKEND_BACKUP_R2_ACCESS_KEY_ID && export BACKEND_BACKUP_R2_ACCESS_KEY_ID
+read -rs BACKEND_BACKUP_R2_SECRET_ACCESS_KEY && export BACKEND_BACKUP_R2_SECRET_ACCESS_KEY
+read -rs ENCRYPTION_KEY && export ENCRYPTION_KEY
+read -rs MONGO_URL
+export BACKEND_BACKUP_R2_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
+export BACKEND_BACKUP_R2_BUCKET=<bucket>
+
+umask 077
+RESTORE=$(mktemp -d)
+.github/scripts/backup-storage.sh download mongo/<timestamp>-<run id>.tar.gz.enc "$RESTORE/backup.tar.gz.enc"
+.github/scripts/decrypt-backup.sh "$RESTORE/backup.tar.gz.enc" "$RESTORE/backup.tar.gz"
+tar -xzf "$RESTORE/backup.tar.gz" -C "$RESTORE"
+
+printf 'uri: "%s"\n' "$MONGO_URL" > "$RESTORE/mongorestore.yml"
+mongorestore --config="$RESTORE/mongorestore.yml" --nsInclude='test.*' --drop "$RESTORE/backup/mongodb_dump"
+rm -rf "$RESTORE"
+```
+
+`test` is the production database.
+`--drop` replaces every collection that is in the backup, so all changes since the backup are lost.
+Restore into another server first when you only need some of the data.
 
 ## Key Management
 
@@ -77,7 +133,7 @@ The encryption system uses the following GitHub secret:
 
 - A 64-character hexadecimal string (256-bit key)
 - Generated using a cryptographically secure random number generator
-- Stored only in GitHub Secrets, never in code or logs
+- Stored in GitHub Secrets and in a password manager, never in code or logs. Without the second copy nobody can decrypt a backup outside GitHub Actions
 - Rotated periodically for security best practices
 
 **Key Generation Example:**
@@ -104,18 +160,12 @@ Encrypted files use a custom format:
 - **Encryption**: AES-256-CBC
 - **Authentication**: HMAC-SHA256 over `IV || ciphertext` (encrypt-then-MAC), verified before decryption.
   The IV is inside the MAC because it is carried in the plaintext header; leaving it out would let anyone
-  who can rewrite the artifact alter the first plaintext block without failing verification
+  who can rewrite the object alter the first plaintext block without failing verification
 - **Key Derivation**: PBKDF2-HMAC-SHA256, 600,000 iterations, 64 bytes of output split into
   a 32-byte AES key and a 32-byte HMAC key
 - **IV Generation**: Cryptographically secure random bytes
 
-`openssl kdf` (OpenSSL 3.0+) is required. Both scripts fail loudly if it is unavailable.
-
-## Legacy Backups
-
-Backups produced before the PBKDF2 migration used a single unsalted SHA-256 pass as the
-"KDF", which is not a KDF at all and is brute-forceable offline at GPU speed.
-`decrypt-backup.sh` still accepts those files so that artifacts already in retention can be
-restored, but **only after their HMAC verifies** - it never skips authentication and it
-never passes an unauthenticated file through. Remove that branch once all pre-migration
-backups have aged out.
+The scripts need `python3`, `openssl` and `xxd`.
+Python derives the keys, because `openssl kdf` only takes the passphrase as an argument, which other processes can see.
+`openssl` still gets the derived AES and HMAC keys as arguments.
+They come from the salt of one file, so they open only that file.

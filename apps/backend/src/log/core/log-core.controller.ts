@@ -23,6 +23,7 @@ import {
 import { Observable, concat, from, map } from 'rxjs';
 import { subHours } from 'date-fns';
 import { Public } from '../../auth/core/decorators/is-public';
+import { NoRateLimit } from '../../shared/throttling/rate-limit.decorator';
 import { RequireScope } from '../../auth/core/decorators/require-scope.decorator';
 import { Resource } from '../../personal-api-key/core/enums/resource.enum';
 import { Action } from '../../personal-api-key/core/enums/action.enum';
@@ -100,6 +101,7 @@ export class LogCoreController {
   ) {}
 
   @Public()
+  @NoRateLimit()
   @Post('logs')
   @ApiSecurity('project-api-key')
   @ApiResponseProperty({ type: SuccessResponse })
@@ -117,6 +119,7 @@ export class LogCoreController {
   }
 
   @Public()
+  @NoRateLimit()
   @Post('logs/batch')
   @ApiSecurity('project-api-key')
   @ApiResponseProperty({ type: SuccessResponse })

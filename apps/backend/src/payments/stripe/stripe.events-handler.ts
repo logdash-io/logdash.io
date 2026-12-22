@@ -21,8 +21,15 @@ export class StripeEventsHandler {
       return undefined;
     }
 
+    const signingSecret = getEnvConfig().stripe.signature;
+
+    if (!signingSecret) {
+      this.logger.error('Error while getting stripe event', { error: 'Missing signing secret' });
+      return undefined;
+    }
+
     try {
-      return this.stripe.webhooks.constructEvent(body, signature, getEnvConfig().stripe.signature);
+      return this.stripe.webhooks.constructEvent(body, signature, signingSecret);
     } catch (error) {
       this.logger.error('Error while getting stripe event', { error });
     }

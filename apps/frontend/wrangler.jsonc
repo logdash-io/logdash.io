@@ -3,7 +3,7 @@
   "name": "logdash-io",
   "main": ".svelte-kit/cloudflare/_worker.js",
   "compatibility_date": "2026-05-01",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
   "assets": {
     "binding": "ASSETS",
     "directory": ".svelte-kit/cloudflare",

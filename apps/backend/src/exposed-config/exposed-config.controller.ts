@@ -5,6 +5,7 @@ import { ProjectPlanConfigs } from '../shared/configs/project-plan-configs';
 import { UserPlanConfigs } from '../shared/configs/user-plan-configs';
 import { getEnvConfig } from '../shared/configs/env-configs';
 import { ClusterPlanConfigs } from '../shared/configs/cluster-plan-configs';
+import { NoRateLimit } from '../shared/throttling/rate-limit.decorator';
 
 export class DemoConfigResponnse {
   @ApiProperty()
@@ -19,6 +20,7 @@ export class DemoConfigResponnse {
 export class ExposedConfigController {
   @Get('/exposed_config')
   @Public()
+  @NoRateLimit()
   public getExposedConfig(): {
     projectPlanConfigs: ProjectPlanConfigs;
     clusterPlanConfigs: ClusterPlanConfigs;

@@ -47,7 +47,11 @@ export const RESOURCES: {
     actions: ['none', 'read', 'write', 'delete'],
   },
   { resource: 'projects', label: 'Services', actions: ['none', 'read'] },
-  { resource: 'clusters', label: 'Domains', actions: ['none', 'read'] },
+  {
+    resource: 'clusters',
+    label: 'Domains',
+    actions: ['none', 'read', 'write'],
+  },
   {
     resource: 'webAnalytics',
     label: 'Web analytics',

@@ -10,7 +10,7 @@ import { clear } from 'jest-date-mock';
 import { Model } from 'mongoose';
 import nock from 'nock';
 import { ThrottlerStorage } from '@nestjs/throttler';
-import { ThrottlerStorageService } from '@nestjs/throttler/dist/throttler.service';
+import { RateLimitStorage } from '../../src/shared/throttling/rate-limit.storage';
 import { ThrottlingModule } from '../../src/shared/throttling/throttling.module';
 import { ApiKeyCoreModule } from '../../src/api-key/core/api-key-core.module';
 import { ApiKeyEntity } from '../../src/api-key/core/entities/api-key.entity';
@@ -107,8 +107,8 @@ export async function createTestApp() {
     imports: [
       rootMongooseTestModule(),
       rootClickHouseTestModule(),
-      ThrottlingModule,
       AuthCoreModule,
+      ThrottlingModule,
       UserCoreModule,
       LogCoreModule,
       ApiKeyCoreModule,
@@ -165,7 +165,7 @@ export async function createTestApp() {
 
   const module: TestingModule = await moduleBuilder.compile();
 
-  const app = module.createNestApplication<INestApplication<App>>();
+  const app = module.createNestApplication<INestApplication<App>>({ rawBody: true });
   // Must mirror src/main.ts, otherwise e2e tests exercise different validation
   // rules than production.
   (app.getHttpAdapter().getInstance() as Express).set('trust proxy', 1);
@@ -221,22 +221,14 @@ export async function createTestApp() {
 
   const clickhouseClient = app.get(ClickHouseClient);
 
-  const throttlerStorage: ThrottlerStorageService = module.get(ThrottlerStorage);
-
-  const resetRateLimits = () => {
-    // Account creation is rate limited per IP (10/min) and every e2e request
-    // comes from 127.0.0.1, so a suite of >10 tests would otherwise start
-    // getting 429s. `storage.clear()` alone leaves the per-hit expiry timers
-    // scheduled, and they dereference the removed record when they fire -
-    // `onApplicationShutdown()` cancels them.
-    throttlerStorage.onApplicationShutdown();
-    throttlerStorage.storage.clear();
-  };
+  const rateLimitStorage: RateLimitStorage = module.get(ThrottlerStorage);
 
   const clearDatabase = async () => {
-    // Several specs call clearDatabase() directly instead of going through
-    // methods.beforeEach(), so the rate-limit reset lives here to cover both.
-    resetRateLimits();
+    // Account creation is rate limited per IP (10/min) and every e2e request
+    // comes from 127.0.0.1, so a suite of >10 tests would otherwise start
+    // getting 429s. Several specs call clearDatabase() directly instead of going
+    // through methods.beforeEach(), so the reset lives here to cover both.
+    rateLimitStorage.reset();
 
     await Promise.all([
       userModel.deleteMany({}),

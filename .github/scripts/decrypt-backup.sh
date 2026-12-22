@@ -6,25 +6,24 @@ set -euo pipefail
 # Keep this in sync with encrypt-backup.sh (PBKDF2_ITERATIONS).
 PBKDF2_ITERATIONS=600000
 
-if [ $# -ne 3 ]; then
-    echo "Usage: $0 <encrypted_file> <output_file> <encryption_key>"
-    echo "Example: $0 backup.tar.gz.enc backup.tar.gz \$ENCRYPTION_KEY"
+if [ $# -ne 2 ]; then
+    echo "Usage: ENCRYPTION_KEY=... $0 <encrypted_file> <output_file>"
     exit 1
 fi
 
 ENCRYPTED_FILE="$1"
 OUTPUT_FILE="$2"
-ENCRYPTION_KEY="$3"
 
 if [ ! -f "$ENCRYPTED_FILE" ]; then
     echo "❌ Encrypted file '$ENCRYPTED_FILE' not found"
     exit 1
 fi
 
-if [ -z "$ENCRYPTION_KEY" ]; then
-    echo "❌ Encryption key is empty"
+if [ -z "${ENCRYPTION_KEY:-}" ]; then
+    echo "❌ The ENCRYPTION_KEY environment variable is empty"
     exit 1
 fi
+export ENCRYPTION_KEY
 
 echo "🔓 Decrypting backup file..."
 echo "📁 Input: $ENCRYPTED_FILE"
@@ -72,56 +71,29 @@ echo "🔍 Extracted HMAC: ${HMAC:0:16}..."
 ENCRYPTED_TEMP="$TEMP_DIR/encrypted.bin"
 tail -c +161 "$ENCRYPTED_FILE" > "$ENCRYPTED_TEMP"
 
-DERIVED_KEY=""
-
-# The current format MACs IV || ciphertext so that the IV in the plaintext header
+# The HMAC covers IV || ciphertext so that the IV in the plaintext header
 # is authenticated too. Keep this in sync with encrypt-backup.sh.
 IV_TEMP="$TEMP_DIR/iv.bin"
 printf '%s' "$IV" | xxd -r -p > "$IV_TEMP"
 
-# Preferred derivation: PBKDF2-HMAC-SHA256, 64 bytes split into AES key + HMAC key.
-if openssl kdf -help >/dev/null 2>&1; then
-    KEY_MATERIAL=$(openssl kdf \
-        -keylen 64 \
-        -kdfopt "digest:SHA256" \
-        -kdfopt "pass:$ENCRYPTION_KEY" \
-        -kdfopt "hexsalt:$SALT" \
-        -kdfopt "iter:$PBKDF2_ITERATIONS" \
-        -binary PBKDF2 | xxd -p -c 128)
+# PBKDF2-HMAC-SHA256, 64 bytes split into AES key + HMAC key.
+# 'openssl kdf' only takes the passphrase as an argument, which other processes can see.
+KEY_MATERIAL=$(python3 -I -c '
+import hashlib, os, sys
+salt, iterations = bytes.fromhex(sys.argv[1]), int(sys.argv[2])
+print(hashlib.pbkdf2_hmac("sha256", os.environb[b"ENCRYPTION_KEY"], salt, iterations, 64).hex())
+' "$SALT" "$PBKDF2_ITERATIONS")
+DERIVED_KEY="${KEY_MATERIAL:0:64}"
+HMAC_KEY="${KEY_MATERIAL:64:64}"
 
-    if [ "${#KEY_MATERIAL}" -eq 128 ]; then
-        CANDIDATE_KEY="${KEY_MATERIAL:0:64}"
-        CANDIDATE_HMAC_KEY="${KEY_MATERIAL:64:64}"
-        CALCULATED_HMAC=$(cat "$IV_TEMP" "$ENCRYPTED_TEMP" |
-            openssl dgst -sha256 -mac HMAC -macopt "hexkey:$CANDIDATE_HMAC_KEY" -binary | xxd -p -c 64)
+CALCULATED_HMAC=$(cat "$IV_TEMP" "$ENCRYPTED_TEMP" |
+    openssl dgst -sha256 -mac HMAC -macopt "hexkey:$HMAC_KEY" -binary | xxd -p -c 64)
 
-        if [ "$HMAC" = "$CALCULATED_HMAC" ]; then
-            DERIVED_KEY="$CANDIDATE_KEY"
-            echo "✅ HMAC verification passed (PBKDF2, $PBKDF2_ITERATIONS iterations)"
-        fi
-    fi
-fi
-
-# Legacy derivation: single-pass SHA-256 (weak KDF), kept only so that backups
-# produced before the PBKDF2 migration can still be restored. The HMAC is still
-# verified - this path never skips authentication.
-# TODO: remove once all pre-PBKDF2 backups have aged out of retention.
-if [ -z "$DERIVED_KEY" ]; then
-    LEGACY_KEY=$(echo -n "$ENCRYPTION_KEY$SALT" | openssl dgst -sha256 -binary | xxd -p -c 64)
-    LEGACY_HMAC_KEY=$(echo -n "$ENCRYPTION_KEY$SALT$IV" | openssl dgst -sha256 -binary | xxd -p -c 64)
-    LEGACY_CALCULATED_HMAC=$(openssl dgst -sha256 -hmac "$LEGACY_HMAC_KEY" -binary "$ENCRYPTED_TEMP" | xxd -p -c 64)
-
-    if [ "$HMAC" = "$LEGACY_CALCULATED_HMAC" ]; then
-        DERIVED_KEY="$LEGACY_KEY"
-        echo "⚠️  HMAC verification passed using the LEGACY single-pass SHA-256 derivation"
-        echo "⚠️  This backup predates the PBKDF2 migration and its passphrase is brute-forceable offline"
-    fi
-fi
-
-if [ -z "$DERIVED_KEY" ]; then
+if [ "$HMAC" != "$CALCULATED_HMAC" ]; then
     echo "❌ HMAC verification failed - wrong key, or file is corrupted or tampered with"
     exit 1
 fi
+echo "✅ HMAC verification passed"
 
 # Decrypt the data (stream from file to file)
 if ! openssl enc -aes-256-cbc -d -K "$DERIVED_KEY" -iv "$IV" -in "$ENCRYPTED_TEMP" -out "$OUTPUT_FILE"; then

@@ -4,7 +4,10 @@ import { HttpPingPushService } from '../../src/http-ping/push/http-ping-push.ser
 import { HttpPingPingerService } from '../../src/http-ping/pinger/http-ping-pinger.service';
 import { HttpMonitorMode } from '../../src/http-monitor/core/enums/http-monitor-mode.enum';
 import { RedisService } from '../../src/shared/redis/redis.service';
-import { HttpMonitorNormalized } from '../../src/http-monitor/core/entities/http-monitor.interface';
+import {
+  HttpMonitorNormalized,
+  HttpMonitorSerialized,
+} from '../../src/http-monitor/core/entities/http-monitor.interface';
 import { ClusterTier } from '../../src/cluster/core/enums/cluster-tier.enum';
 import request from 'supertest';
 import { Types } from 'mongoose';
@@ -39,7 +42,7 @@ describe('Http Ping Push (writes)', () => {
     });
 
     // when
-    await request(bootstrap.app.getHttpServer()).post(`/ping/${monitor.id}`);
+    await request(bootstrap.app.getHttpServer()).post(`/ping/${monitor.pushKey}`);
     await pushService.checkPushMonitors(Object.values(ClusterTier));
 
     // then
@@ -121,7 +124,7 @@ describe('Http Ping Push (writes)', () => {
     });
 
     // when
-    await request(bootstrap.app.getHttpServer()).post(`/ping/${monitorA.id}`);
+    await request(bootstrap.app.getHttpServer()).post(`/ping/${monitorA.pushKey}`);
     await pushService.checkPushMonitors(Object.values(ClusterTier));
 
     // then
@@ -149,7 +152,7 @@ describe('Http Ping Push (writes)', () => {
     });
 
     // when
-    await request(bootstrap.app.getHttpServer()).post(`/ping/${monitor.id}`);
+    await request(bootstrap.app.getHttpServer()).post(`/ping/${monitor.pushKey}`);
     await pushService.checkPushMonitors(Object.values(ClusterTier));
 
     // then
@@ -212,7 +215,7 @@ describe('Http Ping Push (writes)', () => {
     });
 
     // when
-    await request(bootstrap.app.getHttpServer()).post(`/ping/${pushMonitor.id}`);
+    await request(bootstrap.app.getHttpServer()).post(`/ping/${pushMonitor.pushKey}`);
     await pushService.checkPushMonitors(Object.values(ClusterTier));
 
     // then
@@ -235,9 +238,140 @@ describe('Http Ping Push (writes)', () => {
     expect(allPings.length).toBe(0);
   });
 
-  describe('POST /ping/:httpMonitorId', () => {
-    const ping = (httpMonitorId: string) =>
-      request(bootstrap.app.getHttpServer()).post(`/ping/${httpMonitorId}`);
+  describe('POST /ping/:pushKey', () => {
+    const ping = (pushKey: string) =>
+      request(bootstrap.app.getHttpServer()).post(`/ping/${pushKey}`);
+
+    const readRecord = (httpMonitorId: string) =>
+      bootstrap.app.get(RedisService).get(`http-ping-push:${httpMonitorId}`);
+
+    const updateMode = async (
+      httpMonitorId: string,
+      token: string,
+      mode: HttpMonitorMode,
+    ): Promise<HttpMonitorSerialized> => {
+      const response = await request(bootstrap.app.getHttpServer())
+        .put(`/http_monitors/${httpMonitorId}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ mode })
+        .expect(200);
+
+      return response.body as HttpMonitorSerialized;
+    };
+
+    it('accepts only the push key of a new monitor', async () => {
+      // given
+      const setup = await bootstrap.utils.generalUtils.setupAnonymous({ userTier: UserTier.Pro });
+      const monitor = await bootstrap.utils.httpMonitorsUtils.createClaimedHttpMonitor({
+        token: setup.token,
+        projectId: setup.project.id,
+        mode: HttpMonitorMode.Push,
+      });
+
+      // when
+      const byId = await ping(monitor.id);
+      const recordAfterId = await readRecord(monitor.id);
+      const byPushKey = await ping(monitor.pushKey!);
+      const byIdAfterRecord = await ping(monitor.id);
+
+      // then
+      expect(Buffer.from(monitor.pushKey!, 'base64url')).toHaveLength(16);
+      expect(byId.status).toBe(404);
+      expect(recordAfterId).toBeNull();
+      expect(byPushKey.status).toBe(201);
+      expect(await readRecord(monitor.id)).not.toBeNull();
+      expect(byIdAfterRecord.status).toBe(404);
+    });
+
+    it('keeps the record for five minutes from the first ping', async () => {
+      // given
+      const setup = await bootstrap.utils.generalUtils.setupAnonymous();
+      const monitor = await bootstrap.utils.httpMonitorsUtils.storeHttpMonitor({
+        projectId: setup.project.id,
+        mode: HttpMonitorMode.Push,
+      });
+      const redis = bootstrap.app.get(RedisService).getClient();
+
+      // when
+      await ping(monitor.id);
+      const ttl = await redis.ttl(`http-ping-push:${monitor.id}`);
+      await redis.expire(`http-ping-push:${monitor.id}`, 100);
+      await ping(monitor.id);
+
+      // then
+      expect(ttl).toBeGreaterThan(290);
+      expect(ttl).toBeLessThanOrEqual(300);
+      expect(await redis.ttl(`http-ping-push:${monitor.id}`)).toBeLessThanOrEqual(100);
+    });
+
+    it('keeps accepting the id of a legacy push monitor, also after an update', async () => {
+      // given
+      const setup = await bootstrap.utils.generalUtils.setupAnonymous({ userTier: UserTier.Pro });
+      const monitor = await bootstrap.utils.httpMonitorsUtils.storeHttpMonitor({
+        projectId: setup.project.id,
+        mode: HttpMonitorMode.Push,
+        claimed: true,
+      });
+
+      // when
+      const updated = await updateMode(monitor.id, setup.token, HttpMonitorMode.Push);
+      const response = await ping(monitor.id);
+
+      // then
+      expect(updated.pushKey).toBeUndefined();
+      expect(response.status).toBe(201);
+      expect(await readRecord(monitor.id)).not.toBeNull();
+    });
+
+    it('gives a monitor a push key when it changes to push mode and keeps it later', async () => {
+      // given
+      const setup = await bootstrap.utils.generalUtils.setupAnonymous({ userTier: UserTier.Pro });
+      const monitor = await bootstrap.utils.httpMonitorsUtils.createClaimedHttpMonitor({
+        token: setup.token,
+        projectId: setup.project.id,
+        mode: HttpMonitorMode.Pull,
+      });
+
+      // when
+      const pushed = await updateMode(monitor.id, setup.token, HttpMonitorMode.Push);
+      const [byId, byPushKey] = [await ping(monitor.id), await ping(pushed.pushKey!)];
+      await updateMode(monitor.id, setup.token, HttpMonitorMode.Pull);
+      const whilePulling = await ping(pushed.pushKey!);
+      const pushedAgain = await updateMode(monitor.id, setup.token, HttpMonitorMode.Push);
+
+      // then
+      expect(monitor.pushKey).toBeUndefined();
+      expect(pushed.pushKey).toEqual(expect.any(String));
+      expect([byId.status, byPushKey.status, whilePulling.status]).toEqual([404, 201, 404]);
+      expect(pushedAgain.pushKey).toBe(pushed.pushKey);
+    });
+
+    it('answers the same for an unknown key, a pull monitor and a monitor with a push key', async () => {
+      // given
+      const setup = await bootstrap.utils.generalUtils.setupAnonymous({ userTier: UserTier.Pro });
+      const pullMonitor = await bootstrap.utils.httpMonitorsUtils.storeHttpMonitor({
+        projectId: setup.project.id,
+        mode: HttpMonitorMode.Pull,
+      });
+      const pushMonitor = await bootstrap.utils.httpMonitorsUtils.createClaimedHttpMonitor({
+        token: setup.token,
+        projectId: setup.project.id,
+        mode: HttpMonitorMode.Push,
+      });
+
+      // when
+      const responses = [
+        await ping(new Types.ObjectId().toString()),
+        await ping('AAAAAAAAAAAAAAAAAAAAAA'),
+        await ping('x'.repeat(1000)),
+        await ping(pullMonitor.id),
+        await ping(pushMonitor.id),
+      ];
+
+      // then
+      expect(responses.map(({ status }) => status)).toEqual([404, 404, 404, 404, 404]);
+      expect(new Set(responses.map(({ text }) => text)).size).toBe(1);
+    });
 
     it('stores nothing for an unknown monitor', async () => {
       // given
@@ -267,14 +401,6 @@ describe('Http Ping Push (writes)', () => {
       // then
       expect(response.status).toBe(404);
       expect(await bootstrap.app.get(RedisService).get(`http-ping-push:${monitor.id}`)).toBeNull();
-    });
-
-    it('rejects a malformed id', async () => {
-      // when
-      const response = await ping('x'.repeat(1000));
-
-      // then
-      expect(response.status).toBe(400);
     });
 
     it('refuses pings over the per-address budget', async () => {

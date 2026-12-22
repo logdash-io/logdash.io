@@ -1,12 +1,10 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { assertRequiredEnv, getEnvConfig } from './shared/configs/env-configs';
-import basicAuth from 'express-basic-auth';
 import helmet from 'helmet';
 import { NextFunction, Request, Response } from 'express';
-import { swaggerDarkModeCSS } from './swagger/swagger-dark-mode.js';
+import { isDocsPath, setupSwagger } from './swagger/setup-swagger';
 import { CastErrorFilter } from './shared/filters/cast-error.filter';
 import { RequestValidationPipe } from './shared/pipes/request-validation.pipe';
 import { UnhandledErrorFilter } from './shared/filters/unhandled-error.filter';
@@ -63,35 +61,14 @@ async function bootstrap(): Promise<void> {
     },
   });
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.path.startsWith('/docs')) {
+    if (isDocsPath(req.path)) {
       return next();
     }
 
     return contentSecurityPolicy(req, res, next);
   });
 
-  const envConfig = getEnvConfig();
-
-  app.use(
-    /^\/docs/,
-    basicAuth({
-      users: { [envConfig.swagger.username]: envConfig.swagger.password },
-      challenge: true,
-      realm: 'LogDash API Documentation',
-    }),
-  );
-
-  const config = new DocumentBuilder()
-    .addBearerAuth()
-    .addApiKey({ type: 'apiKey', in: 'header', name: 'project-api-key' }, 'project-api-key')
-    .setTitle('LogDash')
-    .build();
-
-  const documentFactory = () => SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('docs', app, documentFactory, {
-    customCss: swaggerDarkModeCSS,
-    customSiteTitle: 'LogDash API Documentation',
-  });
+  setupSwagger(app, getEnvConfig().swagger);
 
   app.useGlobalPipes(new RequestValidationPipe());
   app.useGlobalFilters(

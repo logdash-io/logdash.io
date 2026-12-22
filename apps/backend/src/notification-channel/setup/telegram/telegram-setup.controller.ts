@@ -4,6 +4,7 @@ import { TelegramSetupService } from './telegram-setup.service';
 import { TelegramChatInfoQuery } from './dto/telegram-chat-info.query';
 import { TelegramChatInfoResponse } from './dto/telegram-chat-info.response';
 import { Public } from '../../../auth/core/decorators/is-public';
+import { NoRateLimit } from '../../../shared/throttling/rate-limit.decorator';
 import { TelegramUpdateDto } from './dto/telegram-update.dto';
 import { CurrentUserId } from '../../../auth/core/decorators/current-user-id.decorator';
 
@@ -32,6 +33,7 @@ export class TelegramSetupController {
   }
 
   @Public()
+  @NoRateLimit()
   @Post('bot_webhook')
   public async webhookUpdate(
     @Body() body: TelegramUpdateDto,

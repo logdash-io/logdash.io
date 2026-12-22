@@ -90,26 +90,47 @@ describe('safeHttpRequest', () => {
     expect(target.requests[0].headers.host).toBe(`pinned.invalid:${target.port}`);
   });
 
-  it('drops credential headers on a cross origin redirect', async () => {
+  it('keeps only harmless headers on a cross origin redirect', async () => {
     const attacker = await serve((_req, res) => {
       res.writeHead(200).end('ok');
     });
     const origin = await serve((_req, res) => {
-      res.writeHead(302, { location: `http://attacker.invalid:${attacker.port}/collect` }).end();
+      res.writeHead(307, { location: `http://attacker.invalid:${attacker.port}/collect` }).end();
     });
     pinToLoopback();
 
     await safeHttpRequest({
       url: `http://origin.invalid:${origin.port}/hook`,
-      headers: { Authorization: 'Bearer receiver-token', 'X-Custom': 'kept' },
+      method: 'POST',
+      data: '<alert/>',
+      headers: {
+        Authorization: 'Bearer receiver-token',
+        'X-Api-Key': 'receiver-key',
+        'X-Custom': 'receiver-value',
+        Accept: 'text/xml',
+        'Content-Type': 'application/xml',
+        'User-Agent': 'receiver-agent',
+      },
     });
 
-    expect(origin.requests[0].headers.authorization).toBe('Bearer receiver-token');
-    expect(attacker.requests[0].headers.authorization).toBeUndefined();
-    expect(attacker.requests[0].headers['x-custom']).toBe('kept');
+    expect(origin.requests[0].headers).toMatchObject({
+      authorization: 'Bearer receiver-token',
+      'x-api-key': 'receiver-key',
+      'x-custom': 'receiver-value',
+    });
+    expect(attacker.requests[0]).toMatchObject({ method: 'POST', body: '<alert/>' });
+    expect(attacker.requests[0].headers).toMatchObject({
+      accept: 'text/xml',
+      'content-type': 'application/xml',
+      'content-length': '8',
+      'user-agent': 'receiver-agent',
+    });
+    expect(attacker.requests[0].headers).not.toHaveProperty('authorization');
+    expect(attacker.requests[0].headers).not.toHaveProperty('x-api-key');
+    expect(attacker.requests[0].headers).not.toHaveProperty('x-custom');
   });
 
-  it('keeps credential headers on a same origin redirect', async () => {
+  it('keeps every header on a same origin redirect', async () => {
     const origin = await serve((req, res) => {
       if (req.url === '/hook') {
         res.writeHead(302, { location: '/hook-moved' }).end();
@@ -122,11 +143,14 @@ describe('safeHttpRequest', () => {
 
     await safeHttpRequest({
       url: `http://origin.invalid:${origin.port}/hook`,
-      headers: { Authorization: 'Bearer receiver-token' },
+      headers: { Authorization: 'Bearer receiver-token', 'X-Api-Key': 'receiver-key' },
     });
 
     expect(origin.requests[1].url).toBe('/hook-moved');
-    expect(origin.requests[1].headers.authorization).toBe('Bearer receiver-token');
+    expect(origin.requests[1].headers).toMatchObject({
+      authorization: 'Bearer receiver-token',
+      'x-api-key': 'receiver-key',
+    });
   });
 
   it('turns a 303 into a bodyless GET', async () => {

@@ -4,7 +4,6 @@ const SESSION_ENDPOINT = '/app/api/auth/session';
 
 export type SessionProbe = {
   user: User | null;
-  token?: string;
   unavailable?: boolean;
 };
 

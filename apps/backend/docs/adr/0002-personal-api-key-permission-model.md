@@ -43,3 +43,16 @@ So every old "All access" key picked up monitor delete as soon as the routes wer
   Raise an entry on purpose when a route is annotated at a new level, so old keys never gain a permission by accident.
 - The migration `20260928120000-clamp-personal-api-key-scopes.js` dropped entries for removed resources and capped the rest at `MAX_GRANT`.
   Existing `monitors:write` keys lost delete.
+
+## Amended (2026-12-22): a read scope never returns a credential
+
+**Context:** `GET /clusters/:clusterId/ingest-key` needed only `clusters:read`, so a read-only key could get a credential that writes logs, metrics and events.
+The monitor lists had the same problem with `pushKey`, which lets its holder report a push monitor as up.
+
+**Decision:**
+- The ingest key route needs `clusters:write`, and `MAX_GRANT` for `clusters` is now `write`.
+- `CLI_DEFAULT` stays at `clusters:read`, so a default `ld login` key gets 403 "Missing scope clusters:write" on that route.
+- Existing keys do not gain the level.
+  The migration `20261222120200-clamp-clusters-scope-of-old-personal-api-keys.js` lowers any older key that still holds more than `clusters:read`.
+- The monitor lists return `pushKey` only to a session or to a key with at least `monitors:write`.
+- A new read route must not return a credential, or it must omit it for callers without the write scope.

@@ -1,3 +1,4 @@
+import { clearStoredPreview } from '$lib/domains/anonymous/infrastructure/preview-storage';
 import { RoutePath } from '$lib/domains/shared/route-path';
 
 /**
@@ -9,5 +10,6 @@ export const logout = async (): Promise<void> => {
     method: 'POST',
   });
 
+  clearStoredPreview();
   window.location.href = '/';
 };

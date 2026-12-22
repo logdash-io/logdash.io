@@ -2,6 +2,9 @@ import request from 'supertest';
 import { createHash, randomBytes } from 'crypto';
 import { createTestApp } from '../utils/bootstrap';
 import { getEnvConfig } from '../../src/shared/configs/env-configs';
+import { AccessRestriction } from '../../src/personal-api-key/core/types/access-restriction.type';
+import { RedisService } from '../../src/shared/redis/redis.service';
+import { ErrorResponse } from '../utils/error-response';
 
 describe('MCP OAuth', () => {
   let bootstrap: Awaited<ReturnType<typeof createTestApp>>;
@@ -59,6 +62,49 @@ describe('MCP OAuth', () => {
     return (response.body as { consentId: string }).consentId;
   }
 
+  function approve(token: string, consentId: string, access?: AccessRestriction): request.Test {
+    return server()
+      .post('/oauth/authorize/approve')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ consentId, access });
+  }
+
+  async function exchange(clientId: string, approved: request.Response): Promise<string> {
+    const { redirectUrl } = approved.body as { redirectUrl: string };
+    const response = await server()
+      .post('/oauth/token')
+      .type('form')
+      .send({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        code: new URL(redirectUrl).searchParams.get('code'),
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+      });
+
+    expect(response.status).toBe(200);
+
+    return (response.body as { access_token: string }).access_token;
+  }
+
+  async function describeDomain(key: string, clusterId?: string): Promise<string> {
+    const response = await server()
+      .post('/mcp')
+      .set('Authorization', `Bearer ${key}`)
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'describe', arguments: { clusterId } },
+      });
+
+    return (response.body as { result: { content: { text: string }[] } }).result.content[0].text;
+  }
+
+  function clientTtl(clientId: string): Promise<number> {
+    return bootstrap.app.get(RedisService).getClient().ttl(`mcp-oauth:client:${clientId}`);
+  }
+
   it('publishes the protected resource and authorization server metadata', async () => {
     const apiUrl = getEnvConfig().api.url;
 
@@ -106,6 +152,7 @@ describe('MCP OAuth', () => {
       'logs:read',
     ]);
     expect((await details('logs:write')).status).toBe(400);
+    expect((await details('clusters:write')).status).toBe(400);
   });
 
   it('advertises OAuth on the MCP 401', async () => {
@@ -210,6 +257,111 @@ describe('MCP OAuth', () => {
     const redirectUrl = new URL((denied.body as { redirectUrl: string }).redirectUrl);
     expect(redirectUrl.searchParams.get('error')).toBe('access_denied');
     expect(redirectUrl.searchParams.get('state')).toBe('state-1');
+  });
+
+  it('keeps a registration for one hour until a user approves it, then for 30 days', async () => {
+    // given
+    const setup = await bootstrap.utils.generalUtils.setupAnonymous();
+    const clientId = await registerClient();
+
+    // when
+    const registered = await clientTtl(clientId);
+    const declinedConsentId = await startConsent(clientId, setup.token);
+    await server()
+      .post('/oauth/authorize/deny')
+      .set('Authorization', `Bearer ${setup.token}`)
+      .send({ consentId: declinedConsentId });
+    const declined = await clientTtl(clientId);
+    await approve(setup.token, await startConsent(clientId, setup.token));
+    const approved = await clientTtl(clientId);
+
+    // then
+    expect(registered).toBeGreaterThan(3_590);
+    expect(registered).toBeLessThanOrEqual(3_600);
+    expect(declined).toBeLessThanOrEqual(3_600);
+    expect(approved).toBeGreaterThan(30 * 86_400 - 10);
+    expect(approved).toBeLessThanOrEqual(30 * 86_400);
+  });
+
+  it('registers the six redirect URIs of VS Code and refuses larger registrations', async () => {
+    // given
+    const register = (redirectUris: string[]): request.Test =>
+      server().post('/oauth/register').send({ redirect_uris: redirectUris });
+    const vsCode = [
+      'https://insiders.vscode.dev/redirect',
+      'https://vscode.dev/redirect',
+      'http://localhost/',
+      'http://127.0.0.1/',
+      'http://localhost:33418/',
+      'http://127.0.0.1:33418/',
+    ];
+
+    // when
+    const responses = [
+      await register(vsCode),
+      await register([...vsCode, redirectUri]),
+      await register([`https://example.com/${'a'.repeat(512)}`]),
+    ];
+
+    // then
+    expect(responses.map(({ status }) => status)).toEqual([201, 400, 400]);
+  });
+
+  it('limits the token to the domains the user chose', async () => {
+    // given
+    const setup = await bootstrap.utils.generalUtils.setupAnonymous();
+    const second = await bootstrap.utils.projectGroupUtils.storeCluster({
+      creatorId: setup.user.id,
+    });
+    const clientId = await registerClient();
+    const access: AccessRestriction = { kind: 'clusters', ids: [setup.cluster.id] };
+
+    // when
+    const restricted = await exchange(
+      clientId,
+      await approve(setup.token, await startConsent(clientId, setup.token), access),
+    );
+    const unrestricted = await exchange(
+      clientId,
+      await approve(setup.token, await startConsent(clientId, setup.token)),
+    );
+
+    // then
+    const [first, last] = await bootstrap.models.personalApiKeyModel.find().sort({ _id: 1 }).lean();
+    expect([first.access, last.access]).toEqual([access, { kind: 'all' }]);
+    expect(await describeDomain(restricted, setup.cluster.id)).toContain(setup.cluster.id);
+    expect(await describeDomain(restricted, second.id)).toBe('This key does not reach that domain');
+    expect(await describeDomain(unrestricted, second.id)).toContain(second.id);
+  });
+
+  it('refuses domains and services of other users and keeps the consent open', async () => {
+    // given
+    const setup = await bootstrap.utils.generalUtils.setupAnonymous();
+    const stranger = await bootstrap.utils.generalUtils.setupAnonymous();
+    const clientId = await registerClient();
+    const consentId = await startConsent(clientId, setup.token);
+
+    // when
+    const refused = [
+      await approve(setup.token, consentId, {
+        kind: 'clusters',
+        ids: [setup.cluster.id, stranger.cluster.id],
+      }),
+      await approve(setup.token, consentId, { kind: 'projects', ids: [stranger.project.id] }),
+    ];
+    const accepted = await approve(setup.token, consentId, {
+      kind: 'projects',
+      ids: [setup.project.id],
+    });
+
+    // then
+    for (const response of refused) {
+      expect(response.status).toBe(403);
+      expect((response.body as ErrorResponse).message).toBe(
+        'You are not a member of every chosen domain or service',
+      );
+    }
+    expect(accepted.status).toBe(200);
   });
 
   it('rejects a redirect URI that was never registered', async () => {

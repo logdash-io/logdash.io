@@ -10,15 +10,18 @@ import {
   Param,
   Post,
   Put,
+  Req,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { CurrentUserId } from '../../auth/core/decorators/current-user-id.decorator';
+import { AuthenticatedRequest } from '../../auth/core/types/authenticated-request.type';
 import { ApiBearerAuth, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ClusterMemberGuard } from '../../cluster/guards/cluster-member/cluster-member.guard';
 import { RequireScope } from '../../auth/core/decorators/require-scope.decorator';
 import { Resource } from '../../personal-api-key/core/enums/resource.enum';
 import { Action } from '../../personal-api-key/core/enums/action.enum';
+import { holdsScope } from '../../personal-api-key/core/holds-scope';
 import { HttpMonitorLimitService } from '../limit/http-monitor-limit.service';
 import { HttpMonitorReadService } from '../read/http-monitor-read.service';
 import { HttpMonitorWriteService } from '../write/http-monitor-write.service';
@@ -140,13 +143,17 @@ export class HttpMonitorCoreController {
   @ApiResponse({ type: HttpMonitorSerialized, isArray: true })
   public async readByProjectId(
     @Param('projectId') projectId: string,
+    @Req() request: AuthenticatedRequest,
   ): Promise<HttpMonitorSerialized[]> {
     const httpMonitors = await this.httpMonitorReadService.readClaimedByProjectId(projectId);
     const statuses = await this.httpMonitorStatusService.getStatuses(
       httpMonitors.map((httpMonitor) => httpMonitor.id),
     );
 
-    return HttpMonitorSerializer.serializeMany(httpMonitors, { statuses });
+    return HttpMonitorSerializer.serializeMany(httpMonitors, {
+      statuses,
+      withPushKey: this.canSeePushKey(request),
+    });
   }
 
   @DemoEndpoint()
@@ -157,6 +164,7 @@ export class HttpMonitorCoreController {
   @ApiResponse({ type: HttpMonitorSerialized, isArray: true })
   public async readByClusterId(
     @Param('clusterId') clusterId: string,
+    @Req() request: AuthenticatedRequest,
   ): Promise<HttpMonitorSerialized[]> {
     const httpMonitors = await this.httpMonitorReadService.readClaimedByClusterId(clusterId);
 
@@ -164,7 +172,10 @@ export class HttpMonitorCoreController {
       httpMonitors.map((httpMonitor) => httpMonitor.id),
     );
 
-    return HttpMonitorSerializer.serializeMany(httpMonitors, { statuses });
+    return HttpMonitorSerializer.serializeMany(httpMonitors, {
+      statuses,
+      withPushKey: this.canSeePushKey(request),
+    });
   }
 
   @UseGuards(ClusterMemberGuard)
@@ -249,9 +260,16 @@ export class HttpMonitorCoreController {
 
   @Public()
   @ThrottlePushPing()
-  @Post('/ping/:httpMonitorId')
-  public async recordPing(@Param('httpMonitorId') httpMonitorId: string): Promise<void> {
-    await this.httpPingPushService.record(httpMonitorId);
+  @Post('/ping/:pushKey')
+  public async recordPing(@Param('pushKey') pushKey: string): Promise<void> {
+    await this.httpPingPushService.record(pushKey);
+  }
+
+  private canSeePushKey(request: AuthenticatedRequest): boolean {
+    return holdsScope(request.user?.scopes, {
+      resource: Resource.Monitors,
+      action: Action.Write,
+    });
   }
 
   private async createMonitor(

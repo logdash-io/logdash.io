@@ -1,10 +1,7 @@
 import { createLogger } from '$lib/domains/shared/logger';
 import { toast } from '$lib/domains/shared/ui/toaster/toast.state.svelte.js';
 import { arrayToObject } from '$lib/domains/shared/utils/array-to-object';
-import { getCookieValue } from '$lib/domains/shared/utils/client-cookies.utils.js';
-import { ACCESS_TOKEN_COOKIE_NAME } from '$lib/domains/shared/utils/cookies.utils.js';
-import { envConfig } from '$lib/domains/shared/utils/env-config.js';
-import { EventSource } from 'eventsource';
+import { RoutePath } from '$lib/domains/shared/route-path.js';
 import {
   MetricGranularity,
   type Metric,
@@ -116,17 +113,7 @@ class MetricsState {
       this._unsubscribe?.();
 
       this.syncConnection = new EventSource(
-        `${envConfig.apiBaseUrl}/clusters/${cluster_id}/metrics/sse?tab_id=${tabId}`,
-        {
-          fetch: (input, init) =>
-            fetch(input, {
-              ...init,
-              headers: {
-                ...init.headers,
-                Authorization: `Bearer ${getCookieValue(ACCESS_TOKEN_COOKIE_NAME, document.cookie)}`,
-              },
-            }),
-        },
+        `${RoutePath.BACKEND_PROXY}/clusters/${cluster_id}/metrics/sse?tab_id=${tabId}`,
       );
 
       const onOpen = (event: Event): void => {

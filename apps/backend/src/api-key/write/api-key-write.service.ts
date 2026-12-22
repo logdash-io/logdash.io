@@ -6,6 +6,7 @@ import { Model } from 'mongoose';
 import { ApiKeyNormalized } from '../core/entities/api-key.interface';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
 import { ApiKeySerializer } from '../core/entities/api-key.serializer';
+import { encryptIngestKeyValue } from '../core/ingest-key.encryption';
 
 @Injectable()
 export class ApiKeyWriteService {
@@ -16,17 +17,17 @@ export class ApiKeyWriteService {
 
     const apiKey = await this.apiKeyModel.create({
       projectId: dto.projectId,
-      value,
+      ...encryptIngestKeyValue(value),
     });
 
-    return ApiKeySerializer.normalize(apiKey);
+    return ApiKeySerializer.normalize(apiKey, value);
   }
 
   public async ensureClusterKey(clusterId: string): Promise<ApiKeyNormalized> {
     const apiKey = await this.apiKeyModel
       .findOneAndUpdate(
         { clusterId },
-        { $setOnInsert: { clusterId, value: this.generateApiKeyValue() } },
+        { $setOnInsert: { clusterId, ...encryptIngestKeyValue(this.generateApiKeyValue()) } },
         { upsert: true, returnDocument: 'after' },
       )
       .lean<ApiKeyEntity>()

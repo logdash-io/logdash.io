@@ -363,6 +363,55 @@ describe('BadgeCoreController (reads)', () => {
       expect(readTitle(response)).toBe('Acme API: Unknown');
     });
 
+    it('returns 404 at once when the status page of a cached badge stops being public', async () => {
+      // given
+      const setup = await setupBadge();
+      const cached = await readBadge(setup.publicDashboard.id, setup.monitor.badgeKey);
+
+      // when
+      await bootstrap.utils.publicDashboardUtils.updatePublicDashboard({
+        token: setup.token,
+        id: setup.publicDashboard.id,
+        isPublic: false,
+      });
+      const response = await readBadge(setup.publicDashboard.id, setup.monitor.badgeKey);
+
+      // then
+      expect(cached.status).toBe(200);
+      expect(response.status).toBe(404);
+    });
+
+    it('returns 404 at once when the monitor of a cached badge leaves the status page', async () => {
+      // given
+      const setup = await setupBadge();
+      const cached = await readBadge(setup.publicDashboard.id, setup.monitor.badgeKey);
+
+      // when
+      await request(bootstrap.app.getHttpServer())
+        .delete(`/public_dashboards/${setup.publicDashboard.id}/monitors/${setup.monitor.id}`)
+        .set('Authorization', `Bearer ${setup.token}`)
+        .expect(200);
+      const response = await readBadge(setup.publicDashboard.id, setup.monitor.badgeKey);
+
+      // then
+      expect(cached.status).toBe(200);
+      expect(response.status).toBe(404);
+    });
+
+    it('does not serve the cached badge of one status page on another', async () => {
+      // given
+      const setup = await setupBadge();
+      const other = await setupBadge();
+      const cached = await readBadge(setup.publicDashboard.id, setup.monitor.badgeKey);
+
+      // when
+      const response = await readBadge(other.publicDashboard.id, setup.monitor.badgeKey);
+
+      // then
+      expect(cached.status).toBe(200);
+      expect(response.status).toBe(404);
+    });
+
     it('returns 404 when the status page is not public', async () => {
       // given
       const setup = await setupBadge({ isPublic: false });

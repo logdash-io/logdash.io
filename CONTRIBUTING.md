@@ -103,7 +103,6 @@ pnpm --filter backend migrate-clickhouse
 ```
 
 `migrate-up` is `migrate-mongo` over the files in `apps/backend/migrations`.
-It is not a declared dependency, so the first run pulls it through `npx`.
 `migrate-clickhouse` is `clickhouse-migrations` over `apps/backend/clickhouse-migrations`, and it creates the database itself if it is missing.
 Both read `apps/backend/.env`, so step 3 has to come first.
 

@@ -11,7 +11,7 @@ export const MAX_GRANT: Record<Resource, Action> = {
   [Resource.Metrics]: Action.Read,
   [Resource.Monitors]: Action.Delete,
   [Resource.Projects]: Action.Read,
-  [Resource.Clusters]: Action.Read,
+  [Resource.Clusters]: Action.Write,
   [Resource.Account]: Action.Read,
   [Resource.WebAnalytics]: Action.Write,
 };

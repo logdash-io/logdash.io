@@ -14,13 +14,21 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    environment: production
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Build and push
+        id: build
         uses: "./.github/templates/status-page-build-and-push"
         with:
           context: ./
@@ -37,9 +45,10 @@ jobs:
           username: ${{ secrets.BACKEND_PROD_SSH_USER }}
           port: ${{ secrets.BACKEND_PROD_SSH_PORT }}
           ssh-private-key: ${{ secrets.BACKEND_PROD_SSH_KEY }}
+          ssh-host-key: ${{ vars.BACKEND_PROD_SSH_HOST_KEY }}
           server-port: 4000
           application-port: 3000
-          image-name: ablaszkiewicz/logdash-status-page-prod
+          image: ${{ steps.build.outputs.image }}
           container-name: logdash-status-page-prod
           logdash-api-key: ${{ secrets.BACKEND_PROD_LOGDASH_API_KEY }}
       - name: Prune
@@ -49,3 +58,4 @@ jobs:
           username: ${{ secrets.BACKEND_PROD_SSH_USER }}
           port: ${{ secrets.BACKEND_PROD_SSH_PORT }}
           ssh-private-key: ${{ secrets.BACKEND_PROD_SSH_KEY }}
+          ssh-host-key: ${{ vars.BACKEND_PROD_SSH_HOST_KEY }}

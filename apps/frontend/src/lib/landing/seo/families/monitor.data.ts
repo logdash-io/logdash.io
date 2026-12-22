@@ -1461,7 +1461,7 @@ curl -sS -o /dev/null -w '%{http_code} in %{time_total}s\\n' \\
 # Pings Logdash only while the disk has room and the app answers locally.
 # Cron starts it once a minute; it pings six times, 10 seconds apart,
 # because a Pro push monitor expects a ping in every 15-second window.
-PING_URL="https://api.logdash.io/ping/YOUR_MONITOR_ID"
+PING_URL="https://api.logdash.io/ping/YOUR_PING_KEY"
 APP_URL="http://127.0.0.1:3000/health"
 
 for i in 1 2 3 4 5 6; do
@@ -1604,7 +1604,7 @@ done
         language: 'bash',
         title: '/usr/local/bin/lab-heartbeat',
         code: `#!/bin/sh
-# Usage: lab-heartbeat <local url> <logdash monitor id>
+# Usage: lab-heartbeat <local url> <logdash ping key>
 # Pings Logdash only while the local service answers. Six pings a minute,
 # because a Pro push monitor expects one in every 15-second window.
 for i in 1 2 3 4 5 6; do
@@ -1614,8 +1614,8 @@ for i in 1 2 3 4 5 6; do
 done
 
 # chmod +x it, then crontab -e on an always-on box, one line per service:
-# * * * * * /usr/local/bin/lab-heartbeat http://192.168.1.20:8096/ JELLYFIN_MONITOR_ID
-# * * * * * /usr/local/bin/lab-heartbeat http://192.168.1.30:8123/ HASS_MONITOR_ID`,
+# * * * * * /usr/local/bin/lab-heartbeat http://192.168.1.20:8096/ JELLYFIN_PING_KEY
+# * * * * * /usr/local/bin/lab-heartbeat http://192.168.1.30:8123/ HASS_PING_KEY`,
       },
       {
         type: 'paragraph',
@@ -1756,7 +1756,7 @@ done
         title: 'crontab -e',
         code: `# Cron fires once a minute. The loop pings six times, 10 seconds apart,
 # because a Pro push monitor expects a ping in every 15-second window.
-* * * * * for i in 1 2 3 4 5 6; do curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/YOUR_MONITOR_ID; sleep 10; done`,
+* * * * * for i in 1 2 3 4 5 6; do curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/YOUR_PING_KEY; sleep 10; done`,
       },
       {
         type: 'paragraph',
@@ -1772,11 +1772,11 @@ done
         items: [
           {
             title: 'Create a push monitor',
-            text: 'Add a monitor in Logdash, choose "You send heartbeats" and copy the ping URL. The id at the end is the only thing the line above needs.',
+            text: 'Add a monitor in Logdash, choose "You send heartbeats" and copy the ping URL. The ping key at the end is the only thing the line above needs.',
           },
           {
             title: 'Install the line',
-            text: 'Run crontab -e on the Pi as your normal user, paste the line with your id, save. Within a minute the monitor turns green, and the first heartbeat sends an up message to Telegram, which proves the alert path before you need it.',
+            text: 'Run crontab -e on the Pi as your normal user, paste the line with your ping key, save. Within a minute the monitor turns green, and the first heartbeat sends an up message to Telegram, which proves the alert path before you need it.',
           },
           {
             title: 'Pull the plug',

@@ -93,6 +93,10 @@ describe('Personal API keys (CRUD under JWT)', () => {
         'a scope above its max grant',
         { scopes: [{ resource: Resource.Logs, action: Action.Write }] },
       ],
+      [
+        'a domain scope above its max grant',
+        { scopes: [{ resource: Resource.Clusters, action: Action.Delete }] },
+      ],
       ['a removed resource', { scopes: [{ resource: 'payments', action: Action.Read }] }],
       ['an expiry in the past', { expiresAt: new Date(Date.now() - 60_000).toISOString() }],
       ['a domain restriction with no domains', { access: { kind: 'clusters', ids: [] } }],

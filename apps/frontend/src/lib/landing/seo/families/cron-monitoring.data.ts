@@ -57,10 +57,10 @@ export const cronMonitoringFamily: SeoFamily = {
         title: 'Run it once by hand',
         code: `# A push monitor takes a plain POST. No auth header, no body.
 curl -fsS -o /dev/null -w '%{http_code}\\n' -X POST \\
-  https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234
+  https://api.logdash.io/ping/YOUR_PING_KEY
 
 # 201  the ping counts for the current 15-second window
-# 404  no push monitor has that id, and curl -f exits non-zero
+# 404  no push monitor has that key, and curl -f exits non-zero
 # 429  more than 300 pings a minute from one IP`,
       },
       {
@@ -207,7 +207,7 @@ export const cronMonitoringPages: SeoPage[] = [
 0 3 * * * /srv/app/bin/send-invoices && touch /var/lib/heartbeat/send-invoices
 
 # The heartbeat. Pings every 5 seconds while the stamp is under 25 hours old.
-* * * * * for i in $(seq 12); do find /var/lib/heartbeat/send-invoices -mmin -1500 2>/dev/null | grep -q . && curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234; sleep 5; done`,
+* * * * * for i in $(seq 12); do find /var/lib/heartbeat/send-invoices -mmin -1500 2>/dev/null | grep -q . && curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/YOUR_PING_KEY; sleep 5; done`,
       },
       {
         type: 'paragraph',
@@ -308,7 +308,7 @@ export const cronMonitoringPages: SeoPage[] = [
         question:
           'How do I monitor scheduled tasks without installing an agent?',
         answer:
-          'Use curl. The Logdash ping is a public POST to https://api.logdash.io/ping/<monitorId> with no auth header and no body, so cron, a systemd timer or a CI runner can all send it. A wrong id returns 404, and curl -f turns that into a non-zero exit you will see.',
+          'Use curl. The Logdash ping is a public POST to https://api.logdash.io/ping/<ping-key> with no auth header and no body, so cron, a systemd timer or a CI runner can all send it. A wrong key returns 404, and curl -f turns that into a non-zero exit you will see.',
       },
       {
         question: 'Where does a scheduled task alert go?',
@@ -351,7 +351,7 @@ export const cronMonitoringPages: SeoPage[] = [
 0 2 * * * /srv/app/bin/nightly-export && touch /var/lib/heartbeat/nightly-export
 
 # The hand on the handle: ping every 5 seconds while the proof is under 25 hours old.
-* * * * * for i in $(seq 12); do find /var/lib/heartbeat/nightly-export -mmin -1500 2>/dev/null | grep -q . && curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234; sleep 5; done`,
+* * * * * for i in $(seq 12); do find /var/lib/heartbeat/nightly-export -mmin -1500 2>/dev/null | grep -q . && curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/YOUR_PING_KEY; sleep 5; done`,
       },
       {
         type: 'paragraph',
@@ -460,7 +460,7 @@ export const cronMonitoringPages: SeoPage[] = [
       {
         question: "How do I set up a dead man's switch cron job?",
         answer:
-          'Chain the job with && touch on a stamp file, then add a crontab line that pings https://api.logdash.io/ping/<monitorId> every 5 seconds while the stamp is fresh. Logdash checks the monitor every 15 seconds on Pro, so the gap between pings has to stay under that.',
+          'Chain the job with && touch on a stamp file, then add a crontab line that pings https://api.logdash.io/ping/<ping-key> every 5 seconds while the stamp is fresh. Logdash checks the monitor every 15 seconds on Pro, so the gap between pings has to stay under that.',
       },
       {
         question: "What is dead man's switch monitoring used for?",
@@ -519,7 +519,7 @@ touch /var/lib/heartbeat/pg-backup`,
         language: 'bash',
         title: 'crontab -e',
         code: `30 2 * * * /usr/local/bin/pg-backup.sh
-* * * * * for i in $(seq 12); do find /var/lib/heartbeat/pg-backup -mmin -1500 2>/dev/null | grep -q . && curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234; sleep 5; done`,
+* * * * * for i in $(seq 12); do find /var/lib/heartbeat/pg-backup -mmin -1500 2>/dev/null | grep -q . && curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/YOUR_PING_KEY; sleep 5; done`,
       },
       {
         type: 'paragraph',
@@ -657,7 +657,7 @@ restic backup /srv /etc --exclude-caches \\
         language: 'bash',
         title: 'crontab -e',
         code: `0 3 * * * /usr/local/bin/restic-backup.sh >>/var/log/restic-backup.log 2>&1
-* * * * * for i in $(seq 12); do find /var/lib/heartbeat/restic -mmin -1560 2>/dev/null | grep -q . && curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234; sleep 5; done`,
+* * * * * for i in $(seq 12); do find /var/lib/heartbeat/restic -mmin -1560 2>/dev/null | grep -q . && curl -fsS -m 4 -o /dev/null -X POST https://api.logdash.io/ping/YOUR_PING_KEY; sleep 5; done`,
       },
       {
         type: 'paragraph',
@@ -807,7 +807,7 @@ restic backup /srv /etc --exclude-caches \\
         title: 'Schedule the heartbeat and the cleanup',
         code: `psql "$DATABASE_URL" <<'SQL'
 select cron.schedule('logdash-heartbeat', '10 seconds', $$
-  select net.http_post('https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234')
+  select net.http_post('https://api.logdash.io/ping/YOUR_PING_KEY')
   from (
     select d.status, d.end_time
     from cron.job_run_details d
@@ -843,11 +843,11 @@ SQL`,
         items: [
           {
             title: 'Create a push monitor',
-            text: 'On Pro, add a monitor in Logdash, choose "You send heartbeats" and copy the monitor id from the ping URL. Name it after the job, since the alert shows the name.',
+            text: 'On Pro, add a monitor in Logdash, choose "You send heartbeats" and copy the ping key, the last part of the ping URL. Name it after the job, since the alert shows the name.',
           },
           {
             title: 'Schedule the heartbeat',
-            text: 'Run the psql block with your job name, monitor id and window. Use the job interval plus the lateness you can live with: 25 hours for a nightly job, 70 minutes for an hourly one. The monitor goes green within 15 seconds.',
+            text: 'Run the psql block with your job name, ping key and window. Use the job interval plus the lateness you can live with: 25 hours for a nightly job, 70 minutes for an hourly one. The monitor goes green within 15 seconds.',
           },
           {
             title: 'Break it on purpose',
@@ -981,7 +981,7 @@ Schedule::command('backup:run')
 // The heartbeat. Stops when the scheduler stops or the backup goes stale.
 Schedule::call(function () {
     if (now()->timestamp - Cache::get('backup:ok', 0) < 25 * 3600) {
-        Http::timeout(5)->post('https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234');
+        Http::timeout(5)->post('https://api.logdash.io/ping/YOUR_PING_KEY');
     }
 })->name('logdash-heartbeat')->everyTenSeconds();`,
       },
@@ -1002,7 +1002,7 @@ Schedule::call(function () {
         items: [
           {
             title: 'Create a push monitor',
-            text: 'On Pro, add a monitor in Logdash, choose "You send heartbeats" and copy the monitor id from the ping URL. Name it after the task, since the alert shows the name.',
+            text: 'On Pro, add a monitor in Logdash, choose "You send heartbeats" and copy the ping key, the last part of the ping URL. Name it after the task, since the alert shows the name.',
           },
           {
             title: 'Add the two tasks',
@@ -1129,7 +1129,7 @@ from celery import Celery
 
 app = Celery("tasks", broker="redis://localhost:6379/0")
 
-PING_URL = "https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234"
+PING_URL = "https://api.logdash.io/ping/YOUR_PING_KEY"
 
 app.conf.beat_schedule = {
     "logdash-heartbeat": {
@@ -1167,7 +1167,7 @@ def heartbeat():
         items: [
           {
             title: 'Create a push monitor',
-            text: 'On Pro, add a monitor, choose "You send heartbeats" and paste the id from its ping URL into PING_URL.',
+            text: 'On Pro, add a monitor, choose "You send heartbeats" and copy the ping URL into PING_URL.',
           },
           {
             title: 'Deploy beat and a worker',
@@ -1287,7 +1287,7 @@ class LogdashHeartbeatJob
   include Sidekiq::Job
   sidekiq_options retry: false # a late ping is worthless
 
-  PING_URL = URI("https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234")
+  PING_URL = URI("https://api.logdash.io/ping/YOUR_PING_KEY")
 
   def perform
     Net::HTTP.post(PING_URL, "")
@@ -1326,7 +1326,7 @@ end`,
         items: [
           {
             title: 'Create a push monitor',
-            text: 'On Pro, add a monitor, choose "You send heartbeats" and copy the id from the ping URL into PING_URL.',
+            text: 'On Pro, add a monitor, choose "You send heartbeats" and copy the ping URL into PING_URL.',
           },
           {
             title: 'Deploy and watch it turn up',
@@ -1447,7 +1447,7 @@ end`,
         code: `import { Queue, Worker, type Job } from 'bullmq';
 
 const connection = { host: 'localhost', port: 6379 };
-const PING_URL = 'https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234';
+const PING_URL = 'https://api.logdash.io/ping/YOUR_PING_KEY';
 
 // Upsert, so restarts and extra replicas never create duplicates.
 await new Queue('jobs', { connection }).upsertJobScheduler(
@@ -1482,7 +1482,7 @@ new Worker(
         items: [
           {
             title: 'Create a push monitor',
-            text: 'On Pro, add a monitor, choose "You send heartbeats" and copy the id from the ping URL into PING_URL.',
+            text: 'On Pro, add a monitor, choose "You send heartbeats" and copy the ping URL into PING_URL.',
           },
           {
             title: 'Deploy the worker',
@@ -1639,7 +1639,7 @@ spec:
           env:
             - { name: JOB, value: nightly-report }
             - { name: MAX_AGE, value: "90000" } # 25 hours in seconds
-            - { name: PING, value: https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234 }
+            - { name: PING, value: https://api.logdash.io/ping/YOUR_PING_KEY }
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -1659,11 +1659,11 @@ spec:
         items: [
           {
             title: 'Create a push monitor',
-            text: 'On Pro, add a monitor in Logdash, choose "You send heartbeats" and copy the monitor id from the ping URL. Name it after the CronJob, since the alert shows the name.',
+            text: 'On Pro, add a monitor in Logdash, choose "You send heartbeats" and copy the ping key, the last part of the ping URL. Name it after the CronJob, since the alert shows the name.',
           },
           {
             title: 'Apply the watcher',
-            text: 'Run the three kubectl lines, put the CronJob name, window and monitor id into the env block and apply the file. If the job succeeded inside the window, the monitor goes green within 15 seconds.',
+            text: 'Run the three kubectl lines, put the CronJob name, window and ping URL into the env block and apply the file. If the job succeeded inside the window, the monitor goes green within 15 seconds.',
           },
           {
             title: 'Break it on purpose',
@@ -1976,7 +1976,7 @@ app.listen(3000);`,
         title: 'C:\\ops\\watch-task.ps1',
         code: `$task   = 'Nightly Backup'
 $maxAge = New-TimeSpan -Hours 25
-$ping   = 'https://api.logdash.io/ping/68b4c1f0e3a2d5c7b9f01234'
+$ping   = 'https://api.logdash.io/ping/YOUR_PING_KEY'
 [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
 
 while ($true) {
@@ -2015,11 +2015,11 @@ Start-ScheduledTask -TaskName 'Logdash watch'`,
         items: [
           {
             title: 'Create a push monitor',
-            text: 'On Pro, add a monitor in Logdash, choose "You send heartbeats" and copy the monitor id from the ping URL. Name it after the task, since the alert shows the name.',
+            text: 'On Pro, add a monitor in Logdash, choose "You send heartbeats" and copy the ping key, the last part of the ping URL. Name it after the task, since the alert shows the name.',
           },
           {
             title: 'Install the watcher',
-            text: 'Save the script with your task name, window and monitor id, then run the registration block as administrator. If the last run was clean, the monitor goes green within 15 seconds.',
+            text: 'Save the script with your task name, window and ping key, then run the registration block as administrator. If the last run was clean, the monitor goes green within 15 seconds.',
           },
           {
             title: 'Break it on purpose',

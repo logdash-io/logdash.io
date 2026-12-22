@@ -27,7 +27,7 @@ Background, read when unsure: `apps/backend/CONTEXT.md` (the three credentials),
 | Needs a higher role | add `@RequireRole(ClusterRole.Creator, ClusterRole.Admin)`. Without it every role passes. |
 | The `ld` CLI or MCP should reach it | add `@RequireScope(Resource.X, Action.Read, Action.Write or Action.Delete)` |
 | Account level or key management | nothing extra. Session only by design. |
-| SDK ingest | `@Public()`, `@ApiSecurity('project-api-key')`, `@Headers('project-api-key')`, resolve with `ApiKeyReadCachedService.readProjectId` (see `log-core.controller.ts`) |
+| SDK ingest | `@Public()`, `@NoRateLimit()`, `@ApiSecurity('project-api-key')`, `@Headers('project-api-key')`, resolve with `ApiKeyReadCachedService.readProjectId` (see `log-core.controller.ts`) |
 | Truly public (status page, badge, webhook) | `@Public()`, look up by an unguessable key, return only public data, verify webhook signatures |
 | Internal admin | `@Public()` plus `@UseGuards(AdminGuard)` (see `subscription-core.controller.ts`) |
 | Public demo dashboard reads | add `@DemoEndpoint()` and `@UseInterceptors(DemoCacheInterceptor)` on top of the guard |

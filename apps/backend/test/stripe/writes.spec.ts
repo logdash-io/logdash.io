@@ -1,4 +1,5 @@
 import { createTestApp } from '../utils/bootstrap';
+import { createHmac } from 'node:crypto';
 import Stripe from 'stripe';
 import { getEnvConfig } from '../../src/shared/configs/env-configs';
 import { StripePaymentSucceededHandler } from '../../src/payments/stripe/stripe.payment-succeeded.handler';
@@ -9,6 +10,15 @@ import request from 'supertest';
 import { ErrorResponse } from '../utils/error-response';
 import { ChangePaidPlanBody } from '../../src/payments/stripe/dto/upgrade-subscription.body';
 import { TelegramSendMessageBody } from '../utils/telegram-utils';
+
+function signWebhook(payload: string, signingSecret: string): string {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = createHmac('sha256', signingSecret)
+    .update(`${timestamp}.${payload}`)
+    .digest('hex');
+
+  return `t=${timestamp},v1=${signature}`;
+}
 
 describe('StripeController (writes)', () => {
   let bootstrap: Awaited<ReturnType<typeof createTestApp>>;
@@ -23,6 +33,44 @@ describe('StripeController (writes)', () => {
 
   afterAll(async () => {
     await bootstrap.methods.afterAll();
+  });
+
+  describe('POST /payments/stripe/webhook', () => {
+    const sendSignedWith = (signingSecret: string): request.Test => {
+      const payload = JSON.stringify({ id: 'evt_1', object: 'event', type: 'customer.created' });
+
+      return request(bootstrap.app.getHttpServer())
+        .post('/payments/stripe/webhook')
+        .set('Content-Type', 'application/json')
+        .set('stripe-signature', signWebhook(payload, signingSecret))
+        .send(payload);
+    };
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('accepts an event signed with the signing secret', async () => {
+      // given
+      jest.replaceProperty(getEnvConfig().stripe, 'signature', 'whsec_test');
+
+      // when
+      const response = await sendSignedWith('whsec_test');
+
+      // then
+      expect(response.status).toBe(201);
+    });
+
+    it('refuses an event signed with an empty key when the signing secret is empty', async () => {
+      // given
+      jest.replaceProperty(getEnvConfig().stripe, 'signature', '');
+
+      // when
+      const response = await sendSignedWith('');
+
+      // then
+      expect(response.status).toBe(400);
+    });
   });
 
   describe('Invoice payment succeeded webhook', () => {

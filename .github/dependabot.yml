@@ -1,0 +1,38 @@
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    # "/" covers only the workflows. Each composite action needs its own directory.
+    directories:
+      - /
+      - /.github/templates/*
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - '*'
+
+  # apps/backend has two lockfiles: the root pnpm-lock.yaml and its own package-lock.json.
+  # Keep both directories in one entry, so that one pull request updates both lockfiles.
+  - package-ecosystem: npm
+    directories:
+      - /
+      - /apps/backend
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns:
+          - '*'
+
+  - package-ecosystem: docker
+    directories:
+      - /apps/backend
+      - /apps/status-page
+    schedule:
+      interval: weekly
+    groups:
+      docker:
+        patterns:
+          - '*'
