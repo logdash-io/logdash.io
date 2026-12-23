@@ -107,22 +107,19 @@ test('Log in on another landing page keeps that page and its scroll', async ({
   expect(await page.evaluate(() => window.scrollY)).toBe(400);
 });
 
-test('New here? leads to the URL field from every place', async ({ page }) => {
-  const field = page.locator('#hero-url-input');
-  const startFresh = signInCard(page).getByRole('link', {
-    name: 'New here? Start with your website URL',
-  });
-
-  for (const path of ['/', '/pricing']) {
+for (const path of ['/', '/pricing']) {
+  test(`New here? leads from ${path} to the URL field`, async ({ page }) => {
     await openLanding(page, path);
     await logIn(page).click();
-    await startFresh.click();
+    await signInCard(page)
+      .getByRole('link', { name: 'New here? Start with your website URL' })
+      .click();
 
     await expect(page).toHaveURL('/#hero-url-input');
     await expect(fullScreenFrame(page)).toHaveCount(0);
-    await expect(field).toBeFocused();
-  }
-});
+    await expect(page.locator('#hero-url-input')).toBeFocused();
+  });
+}
 
 test('signing in opens the real dashboard without a page load', async ({
   page,
@@ -164,6 +161,35 @@ test('a sign-in that fails says so on the card and can be tried again', async ({
   await expect(
     card.getByRole('button', { name: 'Continue with Google' }),
   ).toBeEnabled();
+});
+
+test('only the provider that signed in last carries the mark', async ({
+  page,
+  context,
+}) => {
+  const card = signInCard(page);
+  const github = card.getByRole('button', { name: 'Continue with GitHub' });
+  const google = card.getByRole('button', { name: 'Continue with Google' });
+
+  await openLanding(page, '/pricing');
+  await logIn(page).click();
+  await expect(google).toBeVisible();
+  await expect(card.getByText('Last used')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+
+  await context.addCookies([
+    {
+      name: 'logdash_last_provider',
+      value: 'google',
+      domain: 'localhost',
+      path: '/',
+    },
+  ]);
+  await logIn(page).click();
+
+  await expect(google).toContainText('Last used');
+  await expect(github).not.toContainText('Last used');
 });
 
 test('a blocked sign-in window falls back to the same tab', async ({

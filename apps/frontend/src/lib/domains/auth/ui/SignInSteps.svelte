@@ -8,11 +8,12 @@
     type OAuthProvider,
   } from '$lib/domains/auth/domain/oauth-provider';
   import type { SignInRequest } from '$lib/domains/auth/domain/sign-in-request';
+  import { readLastProvider } from '$lib/domains/auth/infrastructure/last-provider';
   import OnboardingConsentStep from '$lib/domains/onboarding/ui/OnboardingConsentStep.svelte';
   import GitHubIcon from '$lib/domains/shared/icons/GitHubIcon.svelte';
   import GoogleIcon from '$lib/domains/shared/icons/GoogleIcon.svelte';
   import { CheckIcon } from '@logdash/hyper-ui/icons';
-  import { Button, Spinner } from '@logdash/hyper-ui/presentational';
+  import { Badge, Button, Spinner } from '@logdash/hyper-ui/presentational';
   import type { Snippet } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { prefersReducedMotion } from 'svelte/motion';
@@ -32,6 +33,9 @@
   const STEP_IN_DELAY_MS = 50;
   const STEP_OUT_MS = 140;
   const DASHBOARD_PATH = '/app/domains';
+
+  const lastProvider = readLastProvider();
+  const providerClass = ['gap-2', { 'max-sm:justify-start': lastProvider }];
 
   const step = $derived(flow.step);
   const message = $derived(flow.error ?? error);
@@ -126,21 +130,31 @@
       <Button
         variant="primary"
         block
-        class="gap-2"
+        class={providerClass}
         onclick={() => onContinue('github')}
       >
         <GitHubIcon class="size-4" />
         Continue with GitHub
+        {@render lastUsed('github')}
       </Button>
 
-      <Button block class="gap-2" onclick={() => onContinue('google')}>
+      <Button block class={providerClass} onclick={() => onContinue('google')}>
         <GoogleIcon class="size-4" />
         Continue with Google
+        {@render lastUsed('google')}
       </Button>
 
       {@render footer?.()}
     </div>
   </div>
+{/snippet}
+
+{#snippet lastUsed(provider: OAuthProvider)}
+  {#if provider === lastProvider}
+    <Badge size="sm" class="absolute right-2.5 max-[22rem]:sr-only">
+      Last used
+    </Badge>
+  {/if}
 {/snippet}
 
 {#snippet waiting(provider: OAuthProvider)}

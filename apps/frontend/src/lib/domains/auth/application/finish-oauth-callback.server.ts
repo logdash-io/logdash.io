@@ -1,6 +1,7 @@
 import { claimAnonymousAccount } from '$lib/domains/auth/application/claim-anonymous-account.server';
 import type { OAuthFailureReason } from '$lib/domains/auth/domain/oauth-popup-message';
 import type { OAuthProvider } from '$lib/domains/auth/domain/oauth-provider';
+import { saveLastProvider } from '$lib/domains/auth/infrastructure/last-provider';
 import { loginWithOAuth } from '$lib/domains/auth/infrastructure/oauth-exchange.server';
 import { readSessionUser } from '$lib/domains/auth/infrastructure/read-session-user.server';
 import {
@@ -50,8 +51,12 @@ export const finishOAuthCallback = async (dto: {
     state,
   });
 
-  if (result.kind === 'signed-in' && state.tier) {
-    save_onboarding_tier(cookies, state.tier);
+  if (result.kind === 'signed-in') {
+    saveLastProvider(cookies, provider);
+
+    if (state.tier) {
+      save_onboarding_tier(cookies, state.tier);
+    }
   }
 
   if (state.popup) {

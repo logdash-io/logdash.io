@@ -65,7 +65,7 @@
       <!-- eslint-disable svelte/no-navigation-without-resolve -->
       <a
         href={`${resolve('/')}#${HERO_URL_INPUT_ID}`}
-        class="text-fg-muted hover:text-fg-secondary focus-visible:outline-brand mx-auto mt-2 rounded-md px-1 py-1 text-sm transition-ink duration-150 focus-visible:outline-2"
+        class="text-fg-muted hover:text-fg-secondary focus-visible:outline-brand mx-auto mt-2 rounded-md px-1 py-1 text-center text-sm transition-ink duration-150 focus-visible:outline-2"
         onclick={onstartfresh}
       >
         New here? Start with your website URL
