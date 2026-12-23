@@ -18,6 +18,7 @@ export const cookiesPolicyDefinition: LegalDocumentDefinition = [
           'logdash_access_token_v0 - keeps the User signed in to the Platform. It is sent only to pages under /app and expires when the sign-in session expires, after at most 7 days;',
           'logdash_oauth_state - protects signing in with GitHub or Google against tampering. It is set when the User starts signing in, cannot be read by scripts on the page, and is deleted when the sign-in finishes or after 10 minutes at the latest;',
           'logdash_onboarding_tier - remembers the plan the User picked before signing in, so that the Platform can open the checkout for that plan after sign-in. It expires after 7 days at the latest;',
+          'logdash_last_provider - remembers whether the User last signed in with GitHub or Google, so that the sign-in card can mark that choice. It holds only the name of the provider and expires after 1 year;',
           'logdash_domain_setup - remembers for which domains the Platform still shows the setup steps. It is sent only to pages under /app and expires after 30 days.',
         ],
       },

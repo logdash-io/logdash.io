@@ -11,6 +11,7 @@
     dismissible?: boolean;
     class?: ClassValue;
     role?: 'dialog' | 'alertdialog';
+    'aria-label'?: string;
     'aria-labelledby'?: string;
     'aria-describedby'?: string;
     children: Snippet;
@@ -22,6 +23,7 @@
     dismissible = true,
     class: className = 'w-xl p-5',
     role,
+    'aria-label': label,
     'aria-labelledby': labelledBy,
     'aria-describedby': describedBy,
     children,
@@ -78,6 +80,7 @@
     bind:this={dialog}
     class="fixed inset-0 z-999 m-0 flex h-full max-h-none w-full max-w-none overflow-y-auto border-0 bg-transparent p-4 backdrop:bg-transparent"
     {role}
+    aria-label={label}
     aria-labelledby={labelledBy}
     aria-describedby={describedBy}
     oncancel={onCancel}

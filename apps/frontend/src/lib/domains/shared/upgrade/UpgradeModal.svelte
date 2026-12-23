@@ -77,7 +77,12 @@
       return;
     }
 
-    upgrading = true;
+    if (userState.isAnonymous) {
+      upgradeState.hideModal();
+    } else {
+      upgrading = true;
+    }
+
     const source = upgradeState.source;
 
     window.logdash?.track('checkout_started');

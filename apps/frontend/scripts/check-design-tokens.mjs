@@ -124,7 +124,6 @@ const RULE_FILL = /(?<![\w-])(?:gap(?:-[xy])?-px|w-px|h-px)(?![\w-])/;
 
 /** file path substring -> raw colours that are not part of the interface */
 const ALLOW = {
-  'domains/auth/ui/AuthTestimonial.svelte': ['bg-black', 'text-white'],
   'domains/shared/ui/components/BottomSheet/BottomSheet.svelte': ['bg-black'],
   'setup/status-page/BadgePicker.svelte': ['bg-white'],
 };

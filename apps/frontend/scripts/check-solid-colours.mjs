@@ -55,7 +55,7 @@ const ALLOW = {
     'from-surface-50-bg/80',
     'via-surface-50-bg/80',
   ],
-  'landing/hero/HeroClaimCard.svelte': ['bg-surface-root-bg/70'],
+  'domains/auth/ui/SignInCard.svelte': ['bg-surface-root-bg/70'],
   'landing/stage/StageLight.svelte': [
     'color-mix(in srgb, var(--fg-default) 18%, transparent)',
   ],

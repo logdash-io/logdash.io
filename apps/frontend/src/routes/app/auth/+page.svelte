@@ -1,6 +1,5 @@
 <script lang="ts">
-  import AuthForm from '$lib/domains/auth/ui/AuthForm.svelte';
-  import AuthPage from '$lib/domains/auth/ui/AuthPage.svelte';
+  import SignInPage from '$lib/domains/auth/ui/SignInPage.svelte';
   import SeoMeta from '$lib/domains/shared/ui/SeoMeta.svelte';
 </script>
 
@@ -11,6 +10,4 @@
   markdownTwin={false}
 />
 
-<AuthPage>
-  <AuthForm />
-</AuthPage>
+<SignInPage />

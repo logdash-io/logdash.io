@@ -1,14 +1,22 @@
 <script lang="ts">
   import { anonymousPreviewState } from '$lib/domains/anonymous/application/anonymous-preview.state.svelte';
+  import { signIn } from '$lib/domains/auth/application/sign-in.state.svelte';
+  import { signInTitle } from '$lib/domains/auth/domain/sign-in-request';
+  import SignInCard from '$lib/domains/auth/ui/SignInCard.svelte';
+  import SignInPrompt from '$lib/domains/auth/ui/SignInPrompt.svelte';
   import { Tooltip } from '@logdash/hyper-ui/presentational';
   import { Maximize2Icon, Minimize2Icon } from 'lucide-svelte';
-  import { flushSync } from 'svelte';
+  import { flushSync, onMount } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
-  import { HERO_SHOWCASE_ID } from './hero-anchors';
+  import { HERO_SHOWCASE_ID, HERO_URL_INPUT_ID } from './hero-anchors';
   import HeroClaimCard from './HeroClaimCard.svelte';
   import HeroDashboard from './HeroDashboard.svelte';
   import { heroClaim } from './hero-claim.svelte';
   import { heroTakeover } from './hero-takeover.svelte';
+
+  type Props = {
+    onclosed?: () => void;
+  };
 
   type FrameStyle = {
     inset: string;
@@ -16,6 +24,8 @@
     opacity: string;
     scale: string;
   };
+
+  const { onclosed }: Props = $props();
 
   const EXPAND_MS = 550;
   const COLLAPSE_MS = 400;
@@ -39,10 +49,17 @@
   let full = $state(false);
   let settled = $state(false);
   let target: 'inline' | 'full' = 'inline';
+  let origin: DOMRect | null = null;
+  let returnFocus: HTMLElement | null = null;
   let animations: Animation[] = [];
 
-  const expanded = $derived(heroTakeover.expanded);
-  const claimShown = $derived(expanded && settled && heroClaim.visible);
+  const detached = $derived(onclosed !== undefined);
+  const expanded = $derived(
+    signIn.visible || (!detached && heroTakeover.expanded),
+  );
+  const claimShown = $derived(
+    expanded && settled && !signIn.visible && heroClaim.visible,
+  );
 
   const host = $derived.by(() => {
     const demoHost = anonymousPreviewState.demo.monitor?.name ?? '';
@@ -50,6 +67,16 @@
     return heroTakeover.available
       ? (anonymousPreviewState.previewHost ?? demoHost)
       : demoHost;
+  });
+
+  onMount(() => {
+    if (!detached) {
+      return;
+    }
+
+    anonymousPreviewState.init();
+
+    return () => anonymousPreviewState.destroy();
   });
 
   $effect.pre(() => {
@@ -82,7 +109,7 @@
   });
 
   $effect(() => {
-    if (!expanded) {
+    if (!expanded || signIn.visible) {
       return;
     }
 
@@ -103,6 +130,8 @@
     }
 
     target = 'full';
+    returnFocus = signIn.visible ? signIn.opener : null;
+    origin = returnFocus?.getBoundingClientRect() ?? heroTakeover.origin;
     const from = dialog.open ? currentFrame(dialog) : null;
     const backdropFrom = dialog.open ? backdropOpacity(dialog) : '0';
     const inline = dialog.getBoundingClientRect();
@@ -113,7 +142,7 @@
 
     if (!dialog.open) {
       dialog.showModal();
-      dialog.focus({ preventScroll: true });
+      focusFront(dialog);
     }
 
     const box = dialog.getBoundingClientRect();
@@ -169,7 +198,7 @@
     const finished = await finishing;
     unfollow?.();
 
-    if (!finished || target !== 'inline') {
+    if (!finished || !dialog || !slot || target !== 'inline') {
       return;
     }
 
@@ -178,6 +207,14 @@
     slot.style.height = '';
     flushSync();
     stop();
+    returnFocus?.focus({ preventScroll: true });
+    onclosed?.();
+  }
+
+  function focusFront(node: HTMLDialogElement): void {
+    const card = node.querySelector<HTMLElement>('[aria-modal="true"]');
+
+    (card ?? node).focus({ preventScroll: true });
   }
 
   async function morph(
@@ -250,8 +287,6 @@
   }
 
   function restingFrame(inline: DOMRect, box: DOMRect): FrameStyle {
-    const origin = heroTakeover.origin;
-
     if (prefersReducedMotion.current) {
       return { ...FULL_FRAME, opacity: '0' };
     }
@@ -303,6 +338,11 @@
   function onCancel(event: Event): void {
     event.preventDefault();
 
+    if (signIn.visible) {
+      signIn.close();
+      return;
+    }
+
     if (claimShown) {
       heroClaim.hide();
       return;
@@ -322,7 +362,24 @@
     full = false;
     settled = false;
     slot.style.height = '';
+    signIn.reset();
     heroTakeover.minimize();
+    onclosed?.();
+  }
+
+  function onScrim(): void {
+    if (signIn.flow.step.kind === 'idle') {
+      signIn.close();
+    }
+  }
+
+  function onStartFresh(): void {
+    if (detached) {
+      return;
+    }
+
+    returnFocus = document.getElementById(HERO_URL_INPUT_ID);
+    signIn.close();
   }
 
   function onMinimize(): void {
@@ -354,7 +411,9 @@
 -->
 <div
   data-nosnippet
-  class="relative mx-auto w-full max-w-landing px-4 pt-8 pb-8 sm:px-6 lg:px-10 lg:pt-12 lg:pb-14"
+  class={detached
+    ? 'fixed bottom-full left-0 w-full'
+    : 'relative mx-auto w-full max-w-landing px-4 pt-8 pb-8 sm:px-6 lg:px-10 lg:pt-12 lg:pb-14'}
 >
   <div bind:this={slot} class="lg:-mx-4">
     <dialog
@@ -373,7 +432,7 @@
       oncancel={onCancel}
       onclose={onClose}
     >
-      <HeroDashboard covered={claimShown}>
+      <HeroDashboard covered={claimShown || signIn.visible}>
         {#snippet toggle()}
           {#if expanded}
             <Tooltip content={backHint} placement="bottom" align="right">
@@ -407,8 +466,24 @@
         {/snippet}
       </HeroDashboard>
 
-      {#if full && expanded && settled}
+      {#if full && expanded && settled && !signIn.visible}
         <HeroClaimCard />
+      {/if}
+
+      {#if signIn.request}
+        <SignInCard
+          visible={signIn.visible}
+          label={signInTitle(signIn.request)}
+          onescape={() => signIn.close()}
+          onscrim={onScrim}
+        >
+          <SignInPrompt
+            flow={signIn.flow}
+            request={signIn.request}
+            onclose={() => signIn.close()}
+            onstartfresh={onStartFresh}
+          />
+        </SignInCard>
       {/if}
     </dialog>
   </div>

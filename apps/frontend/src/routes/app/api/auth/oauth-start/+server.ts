@@ -1,4 +1,8 @@
 import { dev } from '$app/environment';
+import {
+  OAUTH_PROVIDERS,
+  type OAuthProvider,
+} from '$lib/domains/auth/domain/oauth-provider';
 import { UserTier } from '$lib/domains/shared/types.js';
 import { generateGithubOAuthUrl } from '$lib/domains/shared/utils/generate-github-oauth-url';
 import { generateGoogleOAuthUrl } from '$lib/domains/shared/utils/generate-google-oauth-url';
@@ -8,10 +12,8 @@ import { safe_redirect_path } from '$lib/domains/shared/utils/safe-redirect.util
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
-const SUPPORTED_PROVIDERS = ['github', 'google'] as const;
 const SUPPORTED_FLOWS = ['login', 'claim'] as const;
 
-type SupportedProvider = (typeof SUPPORTED_PROVIDERS)[number];
 type SupportedFlow = (typeof SUPPORTED_FLOWS)[number];
 
 type OAuthStartBody = {
@@ -29,9 +31,9 @@ const google_redirect_uri = (origin: string): string =>
 
 export const POST: RequestHandler = async ({ request, cookies, url }) => {
   const body = (await request.json().catch(() => ({}))) as OAuthStartBody;
-  const provider = body.provider as SupportedProvider;
+  const provider = body.provider as OAuthProvider;
 
-  if (!SUPPORTED_PROVIDERS.includes(provider)) {
+  if (!OAUTH_PROVIDERS.includes(provider)) {
     return json({ error: 'Unsupported provider' }, { status: 400 });
   }
 

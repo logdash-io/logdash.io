@@ -29,7 +29,7 @@
       variant="ghost"
       shape="square"
       size="sm"
-      class="ml-auto lg:hidden"
+      class="-ml-3 lg:hidden"
       aria-label="Open menu"
     >
       <svg
@@ -97,11 +97,6 @@
         </li>
       {/if}
     {/each}
-    <li class="mt-3">
-      <Button href={resolve('/app/auth')} draggable="false" size="sm" block>
-        Log in
-      </Button>
-    </li>
   </Menu>
   <!-- eslint-enable svelte/no-navigation-without-resolve -->
 </Dropdown>
