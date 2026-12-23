@@ -2,6 +2,7 @@
   import { onNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import { uuid } from '$lib';
+  import SignInHost from '$lib/domains/auth/ui/SignInHost.svelte';
   import { isLive } from '$lib/domains/shared/utils/is-dev.util';
   import { SITE_ANALYTICS_ID } from '$lib/domains/site-analytics/domain/site-analytics';
   import FooterEnding from '$lib/landing/FooterEnding.svelte';
@@ -85,6 +86,7 @@
 <svelte:boundary onerror={(error) => console.log('💥', error)}>
   <Toaster />
   <ConfirmDialog />
+  <SignInHost landing={isLandingPath(page.url.pathname)} />
   <NavigationLoadingBar />
 
   {#if isPublicDashboardPath(page.url.pathname)}

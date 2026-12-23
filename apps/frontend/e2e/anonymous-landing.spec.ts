@@ -568,6 +568,7 @@ test.describe('anonymous landing flow', () => {
     );
 
     await page.goto(`/app/domains/${clusterId}/uptime/new`);
+    await page.waitForLoadState('networkidle');
     await page.getByRole('radio', { name: 'You send heartbeats' }).click();
     await page.getByLabel('Name', { exact: true }).fill('Nightly backup');
 

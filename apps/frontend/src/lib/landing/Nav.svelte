@@ -25,11 +25,14 @@
       class="bg-surface-root-border -ml-3 hidden h-4 w-px lg:block"
     ></div>
 
-    <div class="hidden items-center gap-2 lg:flex">
-      <Button href={resolve('/app/auth')} draggable="false" size="sm">
-        Log in
-      </Button>
-    </div>
+    <Button
+      href={resolve('/app/auth')}
+      draggable="false"
+      size="sm"
+      class="max-lg:ml-auto"
+    >
+      Log in
+    </Button>
 
     <MobileNav />
   </div>

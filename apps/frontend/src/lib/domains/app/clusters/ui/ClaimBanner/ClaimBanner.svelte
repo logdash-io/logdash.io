@@ -1,6 +1,14 @@
+<script lang="ts" module>
+  import {
+    SignInFlow,
+    type SignInStep,
+  } from '$lib/domains/auth/application/sign-in-flow.svelte';
+
+  const accountClaim = new SignInFlow();
+</script>
+
 <script lang="ts">
   import { page } from '$app/state';
-  import { accountClaim } from '$lib/domains/auth/application/account-claim.state.svelte';
   import {
     oauthProviderName,
     type OAuthProvider,
@@ -9,9 +17,12 @@
   import GitHubIcon from '$lib/domains/shared/icons/GitHubIcon.svelte';
   import GoogleIcon from '$lib/domains/shared/icons/GoogleIcon.svelte';
   import Modal from '$lib/domains/shared/ui/Modal.svelte';
+  import { toast } from '$lib/domains/shared/ui/toaster/toast.state.svelte.js';
   import { Button, Spinner, StatusDot } from '@logdash/hyper-ui/presentational';
   import { onMount } from 'svelte';
+  import { match } from 'ts-pattern';
 
+  const ERROR_TOAST_MS = 8_000;
   const MINUTE_MS = 60_000;
   const HOUR_MS = 60 * MINUTE_MS;
   const DAY_MS = 24 * HOUR_MS;
@@ -39,14 +50,31 @@
     return () => clearInterval(interval);
   });
 
+  $effect(() => {
+    if (accountClaim.error) {
+      toast.error(accountClaim.error, ERROR_TOAST_MS);
+      accountClaim.dismiss();
+    }
+  });
+
   function onClaim(provider: OAuthProvider): void {
-    accountClaim.start(provider, `${page.url.pathname}?claimed=1`);
+    void accountClaim.start(provider, {
+      flow: 'claim',
+      nextUrl: `${page.url.pathname}?claimed=1`,
+    });
   }
 
   function onPageShow(event: PageTransitionEvent): void {
     if (event.persisted) {
       accountClaim.resume();
     }
+  }
+
+  function statusLine(current: SignInStep): string {
+    return match(current)
+      .with({ kind: 'busy' }, ({ label }) => label)
+      .with({ kind: 'signed-in' }, () => 'Saving your dashboard')
+      .otherwise(() => 'Confirm the terms to finish');
   }
 
   function readRemainingMs(): number | null {
@@ -129,7 +157,7 @@
       </p>
 
       <div class="flex shrink-0 items-center gap-1">
-        <Button variant="ghost" onclick={() => accountClaim.focusPopup()}>
+        <Button variant="ghost" onclick={() => accountClaim.reopen()}>
           Reopen
         </Button>
         <Button variant="ghost" onclick={() => accountClaim.cancel()}>
@@ -142,7 +170,7 @@
       </span>
 
       <p class="min-w-0 flex-1 truncate text-[15px]" role="status">
-        {step.kind === 'busy' ? step.label : 'Confirm the terms to finish'}
+        {statusLine(step)}
       </p>
     {/if}
   </aside>

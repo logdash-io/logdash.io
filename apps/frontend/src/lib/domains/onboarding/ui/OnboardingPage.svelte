@@ -21,8 +21,8 @@
   }
 </script>
 
-<AuthPage>
-  <div class="mt-[max(4rem,calc(50dvh-14rem))] w-full max-w-100 self-start">
+<AuthPage label="One last thing">
+  <div class="p-6">
     <OnboardingConsentStep oncomplete={onComplete} />
   </div>
 </AuthPage>

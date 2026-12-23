@@ -36,7 +36,7 @@
 
   type Props = {
     covered: boolean;
-    toggle: Snippet;
+    toggle?: Snippet;
   };
 
   const { covered, toggle }: Props = $props();
@@ -156,7 +156,7 @@
         </span>
         <span class={[TOOLBAR_GROUP_OPTION, 'text-fg-tertiary']}>90 days</span>
       </div>
-      {@render toggle()}
+      {@render toggle?.()}
     </div>
   </TopBar>
 

@@ -17,7 +17,7 @@ export type OAuthPopupOutcome =
 
 export type OAuthPopupHandle = {
   outcome: Promise<OAuthPopupOutcome>;
-  focus: () => void;
+  focus: () => boolean;
   cancel: () => void;
 };
 
@@ -37,7 +37,7 @@ export function startOAuthPopup(dto: {
   if (!popup) {
     return {
       outcome: Promise.resolve({ kind: 'blocked' }),
-      focus: () => {},
+      focus: () => false,
       cancel: () => {},
     };
   }
@@ -105,7 +105,15 @@ export function startOAuthPopup(dto: {
 
   return {
     outcome,
-    focus: () => popup.focus(),
+    focus: () => {
+      if (popup.closed) {
+        return false;
+      }
+
+      popup.focus();
+
+      return true;
+    },
     cancel: () => {
       popup.close();
       settle({ kind: 'cancelled' });
