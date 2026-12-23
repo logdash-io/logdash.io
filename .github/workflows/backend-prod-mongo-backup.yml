@@ -1,5 +1,5 @@
-# This repository is PUBLIC, and so are the log and the artifacts of this workflow. Print no
-# table details or row counts, and keep the dump in the private R2 bucket.
+# This repository is PUBLIC, and so are the log and the artifacts of this workflow. Print only
+# totals, never a host or the name or size of a collection, and keep the dump in the private R2 bucket.
 #
 # BACKEND_BACKUP_ARTIFACT_KEY encrypts the dump before the upload: keep it a high-entropy
 # random value, never a passphrase, and rotate it if it is ever suspected of leaking.
@@ -66,8 +66,22 @@ jobs:
           CONFIG="$RUNNER_TEMP/mongodump.yml"
           trap 'rm -f "$CONFIG"' EXIT
           (umask 077 && jq -n '{uri: env.MONGO_URL}' > "$CONFIG")
-          # The normal output names every collection with its document count, so only errors go to the log.
-          mongodump --config="$CONFIG" --out=backup/mongodb_dump 2>&1 | sed -n '/Failed:\|error parsing/p'
+          # The output names every collection, and an error can hold the host, so only the totals and the
+          # known part of an error go to the log. The admin database holds the server's own users and version.
+          mongodump --config="$CONFIG" --out=backup/mongodb_dump 2>&1 | awk '
+            /Failed:|error parsing/ {
+              match($0, /\([A-Z][A-Za-z]+\)|connection refused|no such host|i\/o timeout|error parsing uri/)
+              print "::error::mongodump failed: " (RSTART ? substr($0, RSTART, RLENGTH) : "unknown cause")
+            }
+            /done dumping `/ && !/dumping `admin\./ {
+              sub(/.*\(/, "")
+              collections++
+              documents += $1
+            }
+            END {
+              printf "📊 %d collections, %d documents\n", collections, documents
+              if (!documents) { print "::error::The dump is empty"; exit 1 }
+            }'
 
           echo "✅ MongoDB dump completed"
 

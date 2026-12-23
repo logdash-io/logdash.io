@@ -1,5 +1,5 @@
-# This repository is PUBLIC, and so are the log and the artifacts of this workflow. Print no
-# table details or row counts, and keep the dump in the private R2 bucket.
+# This repository is PUBLIC, and so are the log and the artifacts of this workflow. Print only
+# totals, never the name or the row count of a table, and keep the dump in the private R2 bucket.
 #
 # BACKEND_BACKUP_ARTIFACT_KEY encrypts the dump before the upload: keep it a high-entropy
 # random value, never a passphrase, and rotate it if it is ever suspected of leaking.
@@ -76,15 +76,26 @@ jobs:
           } > backup/backup_summary.txt
 
           # Backup all tables in default database
+          TABLES=0
+          ROWS=0
           while IFS=$'\t' read -r database table _; do
             if [ "$database" = "default" ] && [ "$table" != "tables_list" ]; then
+              # Backup schema
+              "${CLIENT[@]}" --query="SHOW CREATE TABLE $table" > "backup/${table}_schema.sql"
+
+              # Views, materialized views and the like have no data of their own, so the schema is enough
+              HAS_DATA=$("${CLIENT[@]}" --query="SELECT has_own_data FROM system.tables WHERE database = 'default' AND name = '$table'")
+              if [ "$HAS_DATA" = "0" ]; then
+                echo "Table: $table - Schema only" >> backup/backup_summary.txt
+                continue
+              fi
+
               # Get row count before backup
               ROW_COUNT=$("${CLIENT[@]}" --query="SELECT COUNT(*) FROM $table")
               echo "Table: $table - Rows: $ROW_COUNT" >> backup/backup_summary.txt
-              
-              # Backup schema
-              "${CLIENT[@]}" --query="SHOW CREATE TABLE $table" > "backup/${table}_schema.sql"
-              
+              TABLES=$((TABLES + 1))
+              ROWS=$((ROWS + ROW_COUNT))
+
               # Backup data
               "${CLIENT[@]}" --query="SELECT * FROM $table FORMAT Native" > "backup/${table}_data.native"
             fi
@@ -93,6 +104,12 @@ jobs:
           # Finalize backup summary
           echo "" >> backup/backup_summary.txt
           echo "Backup completed at: $(date -u +"%Y-%m-%d %H:%M:%S UTC")" >> backup/backup_summary.txt
+
+          echo "📊 $TABLES tables, $ROWS rows"
+          if [ "$ROWS" -eq 0 ]; then
+            echo "::error::The dump is empty"
+            exit 1
+          fi
 
           echo "✅ ClickHouse dump completed"
 

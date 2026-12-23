@@ -64,7 +64,8 @@ read -rs ENCRYPTION_KEY && export ENCRYPTION_KEY
 
 Uploads and downloads the encrypted files with the `aws` CLI.
 It reads the four `BACKEND_BACKUP_R2_*` values below from the environment and stops when one is missing.
-After an upload it compares the size of the object with the local file, and fails when they differ.
+After an upload it compares the size of the object with the local file.
+It tries an upload up to 3 times, and fails when no attempt gives an object of the same size.
 
 **Usage:**
 
@@ -119,7 +120,7 @@ RESTORE=$(mktemp -d)
 tar -xzf "$RESTORE/backup.tar.gz" -C "$RESTORE"
 
 printf 'uri: "%s"\n' "$MONGO_URL" > "$RESTORE/mongorestore.yml"
-mongorestore --config="$RESTORE/mongorestore.yml" --nsInclude='test.*' --drop "$RESTORE/backup/mongodb_dump"
+mongorestore --config="$RESTORE/mongorestore.yml" --db=test --drop "$RESTORE/backup/mongodb_dump/test"
 rm -rf "$RESTORE"
 ```
 

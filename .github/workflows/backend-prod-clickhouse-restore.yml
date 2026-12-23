@@ -151,8 +151,8 @@ jobs:
           CLIENT=(clickhouse client --host=127.0.0.1 --port="$CLICKHOUSE_PORT" --compression=1 --database=default)
 
           # The log is PUBLIC: print no table names. A table number is the position of the table in
-          # tables_list.tsv of the backup. A client error holds the name and the whole statement, so
-          # print only its code, such as "Code: 57 (TABLE_ALREADY_EXISTS)".
+          # tables_list.tsv of the backup, with the views moved to the end. A client error holds the name and
+          # the whole statement, so print only its code, such as "Code: 57 (TABLE_ALREADY_EXISTS)".
           TOTAL=$(awk -F'\t' '$1 == "default" && $2 != "tables_list" { n++ } END { print n + 0 }' backup/tables_list.tsv)
           NUMBER=0
           fail() {
@@ -160,8 +160,10 @@ jobs:
             exit 1
           }
 
-          # Restore tables from backup
-          while IFS=$'\t' read -r database table _; do
+          # Restore tables from backup. The views come last and get no data: a view takes no insert, and a
+          # materialized view that exists during the inserts writes its rows a second time. Column 4 is the
+          # engine. Older backups hold a data file for a view.
+          while IFS=$'\t' read -r database table _ engine _; do
             if [ "$database" = "default" ] && [ "$table" != "tables_list" ]; then
               NUMBER=$((NUMBER + 1))
               echo "🔧 Restoring table $NUMBER of $TOTAL"
@@ -175,13 +177,16 @@ jobs:
                 continue
               fi
               # An empty table has an empty data file, and the client rejects an empty insert.
-              if [ -s "backup/${table}_data.native" ]; then
-                "${CLIENT[@]}" --query="INSERT INTO $table FORMAT Native" < "backup/${table}_data.native" 2> client_error.txt || fail "data"
+              # The tables have one partition per day or month, more than the default limit for one insert.
+              if [[ "$engine" == *View ]]; then
+                echo "✅ Table $NUMBER of $TOTAL: view, no data to restore"
+              elif [ -s "backup/${table}_data.native" ]; then
+                "${CLIENT[@]}" --max_partitions_per_insert_block=0 --query="INSERT INTO $table FORMAT Native" < "backup/${table}_data.native" 2> client_error.txt || fail "data"
               else
                 echo "⚠️ Table $NUMBER of $TOTAL: no data"
               fi
             fi
-          done < backup/tables_list.tsv
+          done < <(awk -F'\t' '$4 !~ /View$/' backup/tables_list.tsv; awk -F'\t' '$4 ~ /View$/' backup/tables_list.tsv)
 
           echo "✅ Table restoration completed"
         shell: bash

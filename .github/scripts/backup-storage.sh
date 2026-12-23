@@ -46,15 +46,30 @@ check)
     ;;
 upload)
     [ $# -eq 3 ] || usage
-    aws s3 cp --only-show-errors "$2" "s3://$BUCKET/$3"
-
     LOCAL_SIZE=$(($(wc -c < "$2")))
-    REMOTE_SIZE=$(aws s3api head-object --bucket "$BUCKET" --key "$3" --query ContentLength --output text)
-    if [ "$REMOTE_SIZE" != "$LOCAL_SIZE" ]; then
-        echo "::error::$3 has $REMOTE_SIZE bytes in the bucket, but the local file has $LOCAL_SIZE bytes"
-        exit 1
-    fi
-    echo "✅ Uploaded $3 ($REMOTE_SIZE bytes, the same as the local file)"
+
+    # R2 sometimes loses a part of a large upload and then refuses to complete it (InvalidPart). The
+    # CLI aborts that upload but does not repeat it, so the loop below does. Parts of 64 MB, 4 at a
+    # time, instead of the default 8 MB and 10, leave R2 fewer parts to lose.
+    AWS_CONFIG_FILE=$(mktemp)
+    export AWS_CONFIG_FILE
+    trap 'rm -f "$AWS_CONFIG_FILE"' EXIT
+    printf '[default]\ns3 =\n  multipart_chunksize = 64MB\n  max_concurrent_requests = 4\n' > "$AWS_CONFIG_FILE"
+
+    for ATTEMPT in 1 2 3; do
+        sleep $(((ATTEMPT - 1) * 30))
+        if aws s3 cp --only-show-errors "$2" "s3://$BUCKET/$3" &&
+            REMOTE_SIZE=$(aws s3api head-object --bucket "$BUCKET" --key "$3" --query ContentLength --output text); then
+            if [ "$REMOTE_SIZE" = "$LOCAL_SIZE" ]; then
+                echo "✅ Uploaded $3 ($REMOTE_SIZE bytes, the same as the local file)"
+                exit 0
+            fi
+            echo "$3 has $REMOTE_SIZE bytes in the bucket, but the local file has $LOCAL_SIZE bytes"
+        fi
+        echo "::warning::Upload attempt $ATTEMPT of 3 failed"
+    done
+    echo "::error::The upload of $3 failed 3 times"
+    exit 1
     ;;
 download)
     [ $# -eq 3 ] || usage
