@@ -60,10 +60,10 @@
     }
   },
   "devDependencies": {
-    "@types/node": "^22.15.0",
-    "@types/react": "^19.1.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "openapi-typescript": "^7.9.1",
-    "react": "^19.1.0",
+    "react": "^19.3.1",
     "svelte": "catalog:",
     "svelte-check": "catalog:",
     "typescript": "catalog:"
