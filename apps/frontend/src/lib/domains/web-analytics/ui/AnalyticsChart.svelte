@@ -1,7 +1,11 @@
 <script lang="ts">
   import * as d3 from 'd3';
   import type { ClassValue } from 'svelte/elements';
-  import { lastBucketStart, lastCurveSegment } from '../domain/analytics-chart';
+  import {
+    lastBucketStart,
+    lastCurveSegment,
+    tooltipShift,
+  } from '../domain/analytics-chart';
   import {
     bucketLabel,
     bucketTitle,
@@ -296,13 +300,9 @@
   {#if hovered !== null && times[hovered] !== undefined}
     {@const index = hovered}
     <div
-      class={[
-        'border-surface-elevated-border bg-surface-elevated-bg pointer-events-none absolute top-2 z-10 min-w-44 rounded-xl border px-3 py-2.5 text-sm shadow-lg',
-        x(index) > width / 2
-          ? '-translate-x-[calc(100%+12px)]'
-          : 'translate-x-3',
-      ]}
+      class="border-surface-elevated-border bg-surface-elevated-bg pointer-events-none absolute top-2 z-10 min-w-44 rounded-xl border px-3 py-2.5 text-sm shadow-lg"
       style:left="{x(index)}px"
+      style:transform={tooltipShift(x(index), width)}
     >
       <p class="text-fg-muted text-xs">
         {bucketTitle(times[index], granularity)}

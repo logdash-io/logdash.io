@@ -20,3 +20,9 @@ export function lastBucketStart(
   const start = DateTime.fromMillis(last, { zone }).startOf(bucket).toMillis();
   return times.findIndex((time) => time >= start);
 }
+
+export function tooltipShift(at: number, width: number): string {
+  return at > width / 2
+    ? `translateX(max(-100% - 12px, ${-at}px))`
+    : `translateX(min(12px, ${width - at}px - 100%))`;
+}

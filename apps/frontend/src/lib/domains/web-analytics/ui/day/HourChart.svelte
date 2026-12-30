@@ -5,7 +5,7 @@
   import { cubicInOut } from 'svelte/easing';
   import { prefersReducedMotion, Tween } from 'svelte/motion';
   import { fade } from 'svelte/transition';
-  import { lastCurveSegment } from '../../domain/analytics-chart';
+  import { lastCurveSegment, tooltipShift } from '../../domain/analytics-chart';
   import { formatCount } from '../../domain/analytics-format';
   import { whole } from '../../domain/day-analytics';
   import type { WebAnalyticsSourceSeries } from '../../domain/web-analytics';
@@ -423,13 +423,9 @@
     {@const hour = hovered}
     {@const future = current !== null && hour > current}
     <div
-      class={[
-        'border-surface-elevated-border bg-surface-elevated-bg pointer-events-none absolute top-2 z-10 min-w-48 rounded-xl border px-3 py-2.5 text-sm shadow-lg',
-        x(hour) > width / 2
-          ? '-translate-x-[calc(100%+12px)]'
-          : 'translate-x-3',
-      ]}
+      class="border-surface-elevated-border bg-surface-elevated-bg pointer-events-none absolute top-2 z-10 min-w-48 rounded-xl border px-3 py-2.5 text-sm shadow-lg"
       style:left="{x(hour)}px"
+      style:transform={tooltipShift(x(hour), width)}
     >
       <p class="text-fg-muted text-xs">
         {DateTime.fromISO(date).toFormat('ccc d LLL')}, {clock(hour)}-{clock(

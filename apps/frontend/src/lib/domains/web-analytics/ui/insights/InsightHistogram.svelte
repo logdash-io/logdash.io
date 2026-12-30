@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as d3 from 'd3';
+  import { tooltipShift } from '../../domain/analytics-chart';
   import { formatCount, formatPercent } from '../../domain/analytics-format';
   import type { WebAnalyticsInsightBin } from '../../domain/web-analytics';
   import { histogramBinLabel } from '../../domain/web-analytics-insight';
@@ -109,13 +110,11 @@
           {/each}
         </ul>
         {#if readout && hovered !== null}
-          {@const at = (hovered + 0.5) / bins.length}
+          {@const at = ((hovered + 0.5) / bins.length) * width}
           <div
-            class={[
-              'border-surface-elevated-border bg-surface-elevated-bg pointer-events-none absolute top-2 z-10 min-w-36 rounded-xl border px-3 py-2.5 text-sm shadow-lg',
-              at > 0.5 ? '-translate-x-[calc(100%+12px)]' : 'translate-x-3',
-            ]}
-            style:left="{at * 100}%"
+            class="border-surface-elevated-border bg-surface-elevated-bg pointer-events-none absolute top-2 z-10 min-w-36 rounded-xl border px-3 py-2.5 text-sm shadow-lg"
+            style:left="{at}px"
+            style:transform={tooltipShift(at, width)}
             aria-hidden="true"
           >
             <p class="text-fg-muted text-xs">{binLabel(readout)}</p>
